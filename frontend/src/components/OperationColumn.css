@@ -807,7 +807,8 @@
   transition: background 0.12s ease, color 0.12s ease;
 }
 .data-head:hover .data-head-toggle { color: #ddd; background: rgba(255, 255, 255, 0.07); }
-.data-head .data-head-toggle.open { color: #4ea1ff; background: #1f3a5f; }
+/* A step's toggles, on: lighter, as the assistant's toggle (owner, 2026-11-25). */
+.data-head .data-head-toggle.open { color: #fff; background: rgba(255, 255, 255, 0.1); }
 .data-head-caret { transition: transform 0.12s ease; }
 .data-head-toggle.open .data-head-caret { transform: rotate(90deg); }
 
@@ -846,7 +847,7 @@
   transition: background 0.1s ease;
 }
 /* The table menu (owner, 2026-11-25): one chip, the table-eye icon, lit on
-   hover and blue while editing or modifying. It opens to two tabs: the
+   hover and while editing or modifying. It opens to two tabs: the
    table's modes, and its analytics. */
 .data-head .data-head-right { gap: 2px; }
 .data-head .data-head-mode {
@@ -861,7 +862,7 @@
 }
 .data-head .data-head-mode:hover { color: #ddd; background: rgba(255, 255, 255, 0.07); }
 .data-head .data-head-mode.on,
-.data-head .data-head-mode.active { color: #4ea1ff; background: #1f3a5f; }
+.data-head .data-head-mode.active { color: #fff; background: rgba(255, 255, 255, 0.1); }
 /* Edit: the empty cell takes typing, as a spreadsheet cell does. */
 .grid-cell .cell-input {
   width: 100%;
@@ -922,6 +923,35 @@
 }
 .data-head .data-head-ref:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
 .data-head .data-head-ref.is-selected { background: #1f3a5f; color: #4ea1ff; }
+/* Open, it is drawn as the header of the column headers (owner, 2026-11-25):
+   their fill, text colour and line, its shape and place unchanged (the line
+   is a shadow, so it adds no size). */
+.data-table:not(.is-collapsed) .data-head .data-head-ref {
+  background: #f3f3f3;
+  color: #555;
+  box-shadow: inset 0 0 0 1px #d0d0d0;
+}
+.data-table:not(.is-collapsed) .data-head .data-head-ref.is-selected { color: #0b5cad; }
+/* Open, it is one cell (owner, 2026-11-25): the whole of it lights blue on
+   hover as a cell does, and a click selects the whole grid, in place of the
+   usual corner box. Its bottom is flat, sitting on the column headers. */
+.data-table:not(.is-collapsed) .data-head .data-head-ref {
+  position: relative;
+  border-radius: 4px 4px 0 0;
+}
+.data-table:not(.is-collapsed) .data-head .data-head-ref::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.data-table:not(.is-collapsed) .data-head .data-head-ref:hover::after {
+  background: rgba(24, 144, 255, 0.1);   /* a cell's hover (.grid-cell:hover::after) */
+}
+.data-table:not(.is-collapsed) .data-head .data-head-ref.is-selected::after {
+  background: rgba(24, 144, 255, 0.18);
+}
 /* The step's size, small, under its name. */
 .data-head-size {
   max-width: 100%;
@@ -1635,7 +1665,7 @@
   cursor: pointer;
 }
 .step-fx:hover { color: #ddd; background: rgba(255, 255, 255, 0.07); }
-.step-fx.active { color: #4ea1ff; background: #1f3a5f; }
+.step-fx.active { color: #fff; background: rgba(255, 255, 255, 0.1); }
 /* In the formula row: a caret, as on the data header's icon, turns down
    while the Formula panel is open (owner, 2026-11-13); a size up
    (owner, 2026-11-24), close to its field without touching it. */
