@@ -7,13 +7,15 @@ import { runStep as runStepApi, fetchDataView, fetchStepView, getOperations,
   listPipelines, loadPipeline, savePipeline, deletePipeline,
   listenProgress,
   fetchDataMeta,
-  syncWorkflow,
+  openWorkflow,
+  editWorkflow,
   cancelRun,
 } from '../services/api';
 import type {
-  OperationDefinition, PipelineFile, BackendError, ProgressEvent, WorkflowStepDecl, WorkflowStepState,
-  WorkflowGroupDecl, WorkflowGroupState,
+  OperationDefinition, PipelineFile, BackendError, ProgressEvent, WorkflowStepState,
+  WorkflowGroupState, WorkflowSnapshot,
 } from '../services/api';
+import { diffDocs, toDoc, type WorkflowDoc } from '../utils/workflowDoc';
 import { parseFormula } from '../utils/formulaParser';
 import { errorCell } from '../utils/errorCells';
 import { stepsUsingResource } from '../utils/resources';
@@ -139,16 +141,6 @@ export default function useWorkflow() {
   // says which steps an edit has made out of date. After an edit the steps
   // are synced (declared, nothing run) to learn that straight away.
   const workflowKey = () => workflowRef.current.id || 'untitled';
-  const workflowDecl = (): WorkflowStepDecl[] => workflowRef.current.steps.map((s) => ({
-    id: s.id, name: s.label, formula: s.formula ?? '', ...(s.outputRefId ? { ref: s.outputRefId } : {}),
-  }));
-  /** The groups as the server is told them: steps by their current names. */
-  const groupsDecl = (): WorkflowGroupDecl[] => {
-    const label = new Map(workflowRef.current.steps.map((s) => [s.id, s.label]));
-    return (workflowRef.current.groups ?? []).map((g) => ({
-      name: g.name, steps: g.steps.map((id) => label.get(id)).filter((n): n is string => !!n),
-    }));
-  };
   /**
    * Each group as core has it (dev_plan/141 §4): its steps (core's, after an
    * insert, move or delete), its state, what needs a run, or why core refused
@@ -288,6 +280,26 @@ export default function useWorkflow() {
     }
   }, []);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The server's last answer for each workflow: the next edits are the
+   *  difference from it (dev_plan/142 A1). None: open it on the server. */
+  const serverDocs = useRef(new Map<string, WorkflowDoc>());
+  /**
+   * Tell the server what changed. The server owns the workflow: the first
+   * time, the workflow is opened there as the browser has it; after that only
+   * the edits since its last answer are sent. A refused edit, or a server that
+   * no longer has the workflow, re-opens it as the browser has it.
+   */
+  const pushWorkflow = async (): Promise<WorkflowSnapshot> => {
+    const key = workflowKey();
+    const doc = toDoc(workflowRef.current);
+    const have = workflowRef.current.steps.filter((s) => s.outputRefId).map((s) => s.label);
+    const base = serverDocs.current.get(key);
+    const snap = base
+      ? await editWorkflow(key, diffDocs(base, doc)).catch(() => openWorkflow(key, doc, have))
+      : await openWorkflow(key, doc, have);
+    serverDocs.current.set(key, snap.workflow);
+    return snap;
+  };
   /**
    * Sync the steps with the server, soon (edits come in bursts): after an
    * edit, to learn which later steps are out of date; when a workflow becomes
@@ -299,7 +311,7 @@ export default function useWorkflow() {
       syncTimer.current = null;
       // A sync is a courtesy: if it fails, the next run reports any problem.
       Promise.resolve()
-        .then(() => syncWorkflow(workflowKey(), workflowDecl(), workflowRef.current.resources, groupsDecl()))
+        .then(() => pushWorkflow())
         .then(async ({ steps, outputs, groups }) => {
           await showOutputs(outputs);
           applyStepStates(steps);
@@ -309,13 +321,25 @@ export default function useWorkflow() {
     }, delay);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyStepStates, applyGroupStates, showOutputs]);
+  /** Before a run: every edit made so far is the server's, so the run needs
+   *  only the workflow's key and the step (dev_plan/142 A1). */
+  const flushWorkflow = async (): Promise<void> => {
+    if (syncTimer.current) {
+      clearTimeout(syncTimer.current);
+      syncTimer.current = null;
+    }
+    await pushWorkflow();
+  };
   /** Enter in a formula bar: declare the workflow now (core checks and plans
    *  every step), running nothing (dev_plan/126 D3). */
   const declareWorkflow = useCallback(() => scheduleSync(0), [scheduleSync]);
   // A workflow becoming active (a tab switch, one opened): bring its kernel back.
   const activeWorkflowId = workflow.id;
   useEffect(() => {
+    // Opened afresh on the server, so it answers with the outputs it has.
+    serverDocs.current.delete(workflowKey());
     if (workflowRef.current.steps.some((s) => (s.formula ?? '').trim())) scheduleSync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorkflowId, scheduleSync]);
 
   const resolveStepId = useCallback((name: string): string | null => {
@@ -604,6 +628,7 @@ export default function useWorkflow() {
       // An expression that doesn't parse fails here, as one error cell —
       // never by running the step's previous operation.
       assertFormulaParses(step.formula, parsed);
+      await flushWorkflow();
       // Execute the step — use operationId and resolvedConfig derived from the formula
       const res = await runStepApi(
           id, 
@@ -619,9 +644,10 @@ export default function useWorkflow() {
           // which conflated "saved artifact" with "running tab" and
           // caused data leaks between concurrent users of the same file.
           undefined,
-          workflowRef.current.resources,
+          undefined,
+          // The server owns the workflow (its steps, resources, groups):
+          // the run names it and the step.
           workflowKey(),
-          workflowDecl(),
       );
 
           const stableMeta = await waitForStableOutput(res.output_ref_id, id, step.label, operationId);
@@ -1023,10 +1049,10 @@ export default function useWorkflow() {
     setStatus(() => 'running');
     const last = workflowRef.current.steps.find((s) => s.id === group.steps[group.steps.length - 1]);
     try {
+      await flushWorkflow();
       const res = await runStepApi(
         last?.id ?? '', '', {}, null, {}, false, undefined, undefined,
-        workflowRef.current.resources, workflowKey(), workflowDecl(),
-        { group: name, force, groups: groupsDecl() },
+        undefined, workflowKey(), undefined, { group: name, force },
       );
       setStatus((s) => before.get(s.id) ?? s.status);
       await showOutputs({ ...res.metrics.outputs, ...(last ? { [last.label]: res.output_ref_id } : {}) });
@@ -1127,6 +1153,7 @@ export default function useWorkflow() {
    * Steps are reset to 'pending' — no runtime data is carried over.
    */
   const loadWorkflowObject = useCallback((wf: Workflow) => {
+    serverDocs.current.delete(wf.id || 'untitled');   // opened afresh on the server
     const reset: Workflow = {
       ...wf,
       steps: wf.steps.map((s) => ({
@@ -1169,34 +1196,15 @@ export default function useWorkflow() {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'pipeline';
 
-    const pipeline: PipelineFile = {
-      // Sections this app doesn't edit go back exactly as they were loaded.
-      ...(current.sections ?? {}),
-      ...(current.meta ? { meta: current.meta } : {}),
-      ...(current.resources ? { resources: current.resources } : {}),
-      ...(current.groups?.length ? { groups: current.groups.map(savedGroup) } : {}),
+    // The same document the server is told (utils/workflowDoc): the formula,
+    // and what it can't carry (colour, notes, width, hidden rows) in `meta`.
+    const pipeline = {
+      ...toDoc(current),
       id: pipelineId,
       name: pipelineName,
       created_at: current.created_at ?? new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      steps: current.steps.map((s) => ({
-        step_id: s.id,
-        operation_id: s.process_type,
-        label: s.label,
-        config: s.configuration,
-        // formula is the canonical field — always persisted
-        formula: s.formula ?? s.operation ?? '',
-        // What the formula can't carry: the step's colour, notes, width and hidden rows.
-        ...((s.step_color || s.notes || s.step_width || s.hidden_rows?.length) ? {
-          meta: {
-            ...(s.step_color ? { step_color: s.step_color } : {}),
-            ...(s.notes ? { notes: s.notes } : {}),
-            ...(s.step_width ? { step_width: s.step_width } : {}),
-            ...(s.hidden_rows?.length ? { hidden_rows: s.hidden_rows } : {}),
-          },
-        } : {}),
-      })),
-    };
+    } as PipelineFile;
     return savePipeline(projectId, pipeline, { overwrite });
   }, []);
 
@@ -1204,6 +1212,7 @@ export default function useWorkflow() {
   const loadWorkflow = useCallback(async (projectId: string, pipelineId: string): Promise<void> => {
     const pipeline = await loadPipeline(projectId, pipelineId);
     const restoredSteps: Step[] = await Promise.all(pipeline.steps.map(hydrateStep));
+    serverDocs.current.delete(pipeline.id || 'untitled');   // opened afresh on the server
     setWorkflow({ ...fileSections(pipeline), steps: restoredSteps });
     setExpandedStepIds(new Set(restoredSteps.length > 0 ? [restoredSteps[0].id] : []));
     setMaximizedStepId(null);

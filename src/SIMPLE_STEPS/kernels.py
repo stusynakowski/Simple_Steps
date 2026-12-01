@@ -26,7 +26,7 @@ import hashlib
 import json
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from simple_steps_core import Kernel as CoreKernel
 from simple_steps_core import Operation
@@ -58,6 +58,11 @@ class Kernel:
     pending: Optional[Tuple[List[Dict[str, Any]], Any]] = None
     #: Guards ``run_thread``, so a cancel never lands outside ``k.run``.
     guard: threading.Lock = field(default_factory=threading.Lock)
+    #: The workflow as the server owns it (``workflow_doc``), once opened
+    #: (dev_plan/142 A1); None for a kernel only ever synced.
+    doc: Optional[Dict[str, Any]] = None
+    #: Bumped by every change to ``doc``: what an edit was made on (A2).
+    version: int = 0
 
 
 class RunCancelledError(GridStepError):
@@ -123,7 +128,8 @@ def _save(session_id: str, s: Kernel) -> bool:
     with s.lock:
         try:
             text = json.dumps({"key": s.key, "declarations": s.declarations,
-                               "problems": s.problems, "ids": s.ids})
+                               "problems": s.problems, "ids": s.ids,
+                               "doc": s.doc, "version": s.version})
             report = s.k.save(path, outputs=True)
         except Exception as exc:
             print(f"  kernel '{s.key}' not saved: {exc}")
@@ -156,7 +162,22 @@ def _restore(session_id: str, key: str, declarations: Dict[str, Any]) -> Optiona
         print(f"  kernel '{key}' not restored, starting fresh: {exc}")
         return None
     return Kernel(key, k, dict(declarations), problems=blob.get("problems") or {},
-                  ids=blob.get("ids") or {})
+                  ids=blob.get("ids") or {}, doc=blob.get("doc"),
+                  version=int(blob.get("version") or 0))
+
+
+def _put_away(session_id: str, key: str) -> Dict[str, Any]:
+    """The app's fields of a put-away kernel (its ``<path>.json``), or {}."""
+    import os
+    path = _snapshot_path(session_id, key) + ".json"
+    if not PERSIST or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            blob = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return blob if blob.get("key") == key else {}
 
 
 def _cull_idle(now: float) -> None:
@@ -563,11 +584,23 @@ def run_step(session_id: str, key: str, steps: List[Dict[str, Any]], name: Optio
 
     With *group*, its steps run in order, each on what its inputs show, and
     nothing outside it runs; the output is the group's last step's.
+
+    *steps* None: the workflow is the one the server owns (dev_plan/142 A1),
+    with its own resources and groups; nothing is synced from the request.
     """
+    doc = None
+    if steps is None:
+        doc = _doc_of(session_id, key)
+        if doc is None:
+            raise GridStepError(f"workflow {key!r} isn't open")
+        declarations = doc.get("resources") or {}
     s = _kernel_for(session_id, key, declarations or {})
     with s.lock:
-        sync(s, steps)
-        refused = sync_groups(s, groups)
+        if doc is None:
+            sync(s, steps)
+            refused = sync_groups(s, groups)
+        else:
+            refused = {}
         members = _group_members(s, group) if group else None
         name = members[-1] if members else name
         for n in members or [name]:
@@ -671,6 +704,112 @@ def sync_only(session_id: str, key: str, steps: List[Dict[str, Any]],
                 if ran.state in ("completed", "stale", "failed"):
                     outputs[name] = store(ran.data)
         return {"steps": summary(s), "outputs": outputs, "groups": group_summary(s, refused)}
+    finally:
+        s.lock.release()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# The server owns the workflow (dev_plan/142 A1)
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# A workflow is opened once (a file, a new one, or as the server already has
+# it); after that the browser sends edits, one call each, and shows the
+# snapshot the server answers. The document is ``workflow_doc``'s; core is
+# told it through the same ``sync`` and ``sync_groups`` as before, so what
+# core makes of the steps is unchanged.
+
+#: One edit at a time, so two edits can't both read the same document.
+_EDIT = threading.Lock()
+
+
+def _doc_of(session_id: str, key: str) -> Optional[Dict[str, Any]]:
+    """The document of workflow *key*, live or put away; None if never opened."""
+    with _GUARD:
+        s = _LIVE.get(session_id, {}).get(key)
+    if s is not None:
+        return s.doc
+    return _put_away(session_id, key).get("doc")
+
+
+def _commit(session_id: str, key: str, doc: Dict[str, Any],
+            store: Optional[Callable[[Any], str]] = None,
+            have: Iterable[str] = ()) -> Dict[str, Any]:
+    """Make *doc* the workflow: core told, groups as core keeps them, the
+    version bumped. During a run core is told when the run ends."""
+    from . import workflow_doc
+    s = _kernel_for(session_id, key, doc.get("resources") or {})
+    if not _hold(s):
+        s.doc, s.version = doc, s.version + 1
+        s.pending = (workflow_doc.steps_decl(doc), workflow_doc.groups_decl(doc))
+        return {**_snapshot(s), "busy": True, "running": list(s.running)}
+    try:
+        sync(s, workflow_doc.steps_decl(doc))
+        refused = sync_groups(s, workflow_doc.groups_decl(doc))
+        groups = group_summary(s, refused)
+        s.doc, s.version = workflow_doc.adopt_groups(doc, groups), s.version + 1
+        out = _snapshot(s, groups)
+        if store is not None:
+            outputs = {}
+            shown = set(have)
+            for step in s.k.steps:
+                if (step.name in s.problems or step.name in shown
+                        or (step.operation is None and step.literal is None)):
+                    continue
+                if step.state in ("completed", "stale", "failed"):
+                    outputs[step.name] = store(step.data)
+            out["outputs"] = outputs
+        return out
+    finally:
+        s.lock.release()
+
+
+def _snapshot(s: Kernel, groups: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    return {"version": s.version, "workflow": s.doc, "steps": summary(s),
+            "groups": groups if groups is not None else group_summary(s)}
+
+
+def open_workflow(session_id: str, key: str, doc: Optional[Dict[str, Any]] = None,
+                  store: Optional[Callable[[Any], str]] = None,
+                  have: Iterable[str] = ()) -> Dict[str, Any]:
+    """Open workflow *key*: *doc* as given (a file opened, a new workflow), or,
+    without one, as the server has it (a new empty one if it has none).
+
+    With *store*, every step the kernel has data for — except those named in
+    *have*, which the UI shows already — has it stored and its ref returned
+    under ``outputs``, so the UI shows it without a run.
+    """
+    from . import workflow_doc
+    with _EDIT:
+        if doc is not None:
+            doc = workflow_doc.normal({**doc, "id": doc.get("id") or key})
+        else:
+            doc = _doc_of(session_id, key) or workflow_doc.new(key)
+        return _commit(session_id, key, doc, store, have)
+
+
+def edit_workflow(session_id: str, key: str, edits: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Apply *edits* to workflow *key*, all or none, and answer its snapshot.
+    ``workflow_doc.EditError`` when one can't apply or it isn't open."""
+    from . import workflow_doc
+    with _EDIT:
+        doc = _doc_of(session_id, key)
+        if doc is None:
+            raise workflow_doc.EditError(f"workflow {key!r} isn't open")
+        if not edits:                    # nothing changed: where it stands, same version
+            return snapshot(session_id, key)
+        return _commit(session_id, key, workflow_doc.apply(doc, edits))
+
+
+def snapshot(session_id: str, key: str) -> Optional[Dict[str, Any]]:
+    """Workflow *key* as the server has it, or None if it was never opened."""
+    doc = _doc_of(session_id, key)
+    if doc is None:
+        return None
+    s = _kernel_for(session_id, key, doc.get("resources") or {})
+    if not _hold(s):
+        return {**_snapshot(s), "busy": True, "running": list(s.running)}
+    try:
+        return _snapshot(s)
     finally:
         s.lock.release()
 

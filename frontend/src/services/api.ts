@@ -1,5 +1,6 @@
 import type { Cell, StepConfiguration, StepPlan } from '../types/models';
 import type { StepPalette } from '../styles/theme';
+import type { WorkflowDoc, WorkflowEdit } from '../utils/workflowDoc';
 
 // When the frontend is bundled and served by the backend, use same-origin.
 // When running via Vite dev server, the backend defaults to :8000 but can
@@ -205,6 +206,44 @@ export async function syncWorkflow(
   if (!response.ok) throw new Error(`Backend Error: ${response.statusText}`);
   const body = await response.json();
   return { steps: body.steps ?? {}, outputs: body.outputs ?? {}, groups: body.groups ?? [] };
+}
+
+/** A workflow as the server owns it (dev_plan/142 A1): the workflow itself,
+ *  every step's and group's state, its version, and refs for outputs the UI
+ *  didn't have (on open). */
+export interface WorkflowSnapshot {
+  version: number;
+  workflow: WorkflowDoc;
+  steps: Record<string, WorkflowStepState>;
+  groups: WorkflowGroupState[];
+  outputs?: Record<string, string>;
+  /** A run holds the workflow: core is told the edit when the run ends. */
+  busy?: boolean;
+}
+
+async function workflowCall(path: string, body: unknown): Promise<WorkflowSnapshot> {
+  const response = await fetch(`${API_BASE}/workflow/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => null);
+    throw new Error(detail?.detail ?? `Backend Error: ${response.statusText}`);
+  }
+  return response.json();
+}
+
+/** Open a workflow on the server as *doc* (or as the server has it): from
+ *  here on the server owns it. *have*: steps the UI shows data for already. */
+export function openWorkflow(workflowKey: string, doc?: WorkflowDoc, have: string[] = []): Promise<WorkflowSnapshot> {
+  return workflowCall('open', { workflow_key: workflowKey, workflow: doc ?? null, have });
+}
+
+/** Edits to a workflow the server owns, all or none; refused with why. */
+export function editWorkflow(workflowKey: string, edits: WorkflowEdit[]): Promise<WorkflowSnapshot> {
+  return workflowCall('edit', { workflow_key: workflowKey, edits });
 }
 
 /** Stop the workflow's run in progress (`/api/run/cancel`). Its run request

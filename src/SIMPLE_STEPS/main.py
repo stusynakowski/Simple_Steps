@@ -647,6 +647,84 @@ def sync_workflow(
         return JSONResponse(status_code=400, content={"detail": str(e)})
 
 
+class WorkflowOpenRequest(BaseModel):
+    """Open a workflow on the server: *workflow* as given (a file opened, a
+    new one), or, without it, as the server already has it."""
+    workflow_key: str
+    workflow: Optional[Dict[str, Any]] = None
+    #: Steps the UI already shows data for: their outputs aren't stored again.
+    have: List[str] = []
+
+
+class WorkflowEditRequest(BaseModel):
+    """Edits to a workflow the server owns, applied in order: all or none."""
+    workflow_key: str
+    edits: List[Dict[str, Any]]
+
+
+class WorkflowSaveRequest(BaseModel):
+    """Write the server's workflow to a file in *project_id*."""
+    workflow_key: str
+    project_id: str
+    name: str
+    file_id: Optional[str] = None
+    overwrite: bool = True
+
+
+@app.post("/api/workflow/open")
+def open_workflow(payload: WorkflowOpenRequest, session_id: str = Depends(get_session_id)):
+    """Open a workflow on the server (dev_plan/142 A1): from here on the server
+    owns it, and the UI sends edits. Answers its snapshot: the workflow, each
+    step's and group's state, a version, and refs for outputs it already has."""
+    from . import kernels, workflow_doc
+    from .engine import _normalize_session_id, save_dataframe
+    try:
+        return kernels.open_workflow(
+            _normalize_session_id(session_id), payload.workflow_key, payload.workflow,
+            store=lambda frame: save_dataframe(frame, session_id=session_id), have=payload.have)
+    except workflow_doc.EditError as e:
+        return JSONResponse(status_code=400, content={"detail": str(e)})
+
+
+@app.post("/api/workflow/edit")
+def edit_workflow(payload: WorkflowEditRequest, session_id: str = Depends(get_session_id)):
+    """Apply edits to a workflow the server owns; answers its snapshot. An
+    edit that can't apply is refused (400, with why) and nothing changes."""
+    from . import kernels, workflow_doc
+    from .engine import _normalize_session_id
+    try:
+        return kernels.edit_workflow(_normalize_session_id(session_id), payload.workflow_key,
+                                     payload.edits)
+    except workflow_doc.EditError as e:
+        return JSONResponse(status_code=400, content={"detail": str(e)})
+
+
+@app.get("/api/workflow")
+def get_workflow(workflow_key: str, session_id: str = Depends(get_session_id)):
+    """A workflow as the server has it (404 if it was never opened)."""
+    from . import kernels
+    from .engine import _normalize_session_id
+    found = kernels.snapshot(_normalize_session_id(session_id), workflow_key)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"workflow {workflow_key!r} isn't open")
+    return found
+
+
+@app.post("/api/workflow/save", response_model=PipelineFile)
+def save_workflow(payload: WorkflowSaveRequest, session_id: str = Depends(get_session_id)):
+    """Write the server's workflow to a file: the same file a save from the
+    UI wrote (``upsert_pipeline``), from what the server owns."""
+    from . import kernels, workflow_doc
+    from .engine import _normalize_session_id
+    from .file_manager import pipeline_slug
+    found = kernels.snapshot(_normalize_session_id(session_id), payload.workflow_key)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"workflow {payload.workflow_key!r} isn't open")
+    file_id = payload.file_id or pipeline_slug(payload.name) or "pipeline"
+    saved = workflow_doc.to_file(found["workflow"], file_id=file_id, name=payload.name)
+    return upsert_pipeline(payload.project_id, PipelineFile(**saved), overwrite=payload.overwrite)
+
+
 # --- 2a. Step Progress SSE ---
 from .progress import get_progress
 from starlette.responses import StreamingResponse

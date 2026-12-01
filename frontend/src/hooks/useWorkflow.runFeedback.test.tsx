@@ -32,6 +32,9 @@ vi.mock('../services/api', async (importOriginal) => ({
   fetchDataMeta: vi.fn(async () => ({ rows: 1, columns: ['value'] })),
   fetchDataView: vi.fn(async () => []),
   listenProgress: vi.fn(() => () => {}),
+  // A run first sends the server any edits it hasn't had (dev_plan/142 A1).
+  openWorkflow: vi.fn(async (_key: string, doc: unknown) => ({ version: 1, workflow: doc, steps: {}, groups: [] })),
+  editWorkflow: vi.fn(async () => ({ version: 2, workflow: { id: 'wf-test', name: 'test', steps: [] }, steps: {}, groups: [] })),
 }));
 vi.mock('../utils/formulaParser', () => ({
   parseFormula: vi.fn(async (formula: string) => ({

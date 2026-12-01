@@ -167,11 +167,17 @@ def run_operation(
     from .operation_formula import is_canonical, is_literal, not_a_step
 
     formula = (formula or "").strip()
-    if workflow_steps is not None and (step_id or group):
+    owned = None
+    if workflow_steps is None and workflow_key and (step_id or group):
+        from . import kernels, workflow_doc
+        doc = kernels._doc_of(_normalize_session_id(session_id), workflow_key)
+        if doc is not None:              # the server owns it (dev_plan/142 A1)
+            owned = workflow_doc.steps_decl(doc)
+    if (workflow_steps is not None or owned is not None) and (step_id or group):
         from . import kernels
         from .resources import live_resource
         # The UI sends a step's id; formulas (and core) name steps.
-        name = next((str(s["name"]) for s in workflow_steps
+        name = next((str(s["name"]) for s in (workflow_steps or owned)
                      if s.get("id") == step_id or s.get("name") == step_id), step_id)
         try:
             return kernels.run_step(
