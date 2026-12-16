@@ -923,35 +923,45 @@
 }
 .data-head .data-head-ref:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
 .data-head .data-head-ref.is-selected { background: #1f3a5f; color: #4ea1ff; }
-/* Open, it is drawn as the header of the column headers (owner, 2026-11-25):
-   their fill, text colour and line, its shape and place unchanged (the line
-   is a shadow, so it adds no size). */
-.data-table:not(.is-collapsed) .data-head .data-head-ref {
-  background: #f3f3f3;
-  color: #555;
-  box-shadow: inset 0 0 0 1px #d0d0d0;
+/* Open (owner, 2026-12-15): the whole step is the table's own header, its
+   first row: one cell merged across every column, as thin as any other row,
+   in the column headers' colours, the column names right under it. The dark
+   bar above keeps only its widgets. */
+.data-title {
+  display: flex;
+  justify-content: center;
+  height: 24px;
+  background: #eaeaea;                 /* the # header's shade: a step darker than the column names */
+  border-bottom: 1px solid #c4c4c4;    /* and a darker line under it */
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #444;
+  user-select: none;
 }
-.data-table:not(.is-collapsed) .data-head .data-head-ref.is-selected { color: #0b5cad; }
-/* Open, it is one cell (owner, 2026-11-25): the whole of it lights blue on
-   hover as a cell does, and a click selects the whole grid, in place of the
-   usual corner box. Its bottom is flat, sitting on the column headers. */
-.data-table:not(.is-collapsed) .data-head .data-head-ref {
-  position: relative;
-  border-radius: 4px 4px 0 0;
+.data-title .data-head-ref {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 20px;
+  margin: 2px 0;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  line-height: 20px;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
-.data-table:not(.is-collapsed) .data-head .data-head-ref::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-.data-table:not(.is-collapsed) .data-head .data-head-ref:hover::after {
-  background: rgba(24, 144, 255, 0.1);   /* a cell's hover (.grid-cell:hover::after) */
-}
-.data-table:not(.is-collapsed) .data-head .data-head-ref.is-selected::after {
-  background: rgba(24, 144, 255, 0.18);
-}
+/* Lit blue on hover as a cell is; blue while the whole table is selected. */
+.data-title .data-head-ref:hover { background: rgba(24, 144, 255, 0.1); color: #333; }
+.data-title .data-head-ref.is-selected { background: rgba(24, 144, 255, 0.18); color: #0b5cad; }
+.data-title .data-head-ref:focus-visible { outline: 1px solid #0b5cad; outline-offset: -1px; }
 /* The step's size, small, under its name. */
 .data-head-size {
   max-width: 100%;

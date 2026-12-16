@@ -638,6 +638,35 @@ function Grid({
   // the whole table, or, picking for a formula, references it), the size at
   // the right. The column headers sit under it. Folded, the grid stays
   // mounted, only hidden, so its measurements survive.
+  // The whole step, `wf["step"]`: a click selects the whole table, or, picking
+  // for a formula, references it. Its size beside it.
+  const ref = (
+    <button
+      type="button"
+      className={`data-head-ref${shownSel?.kind === 'all' ? ' is-selected' : ''}`}
+      aria-label="Select the whole table"
+      title={wiringMode ? `Use the whole step: wf["${stepName}"]` : `The whole step, wf["${stepName}"]: select the whole table`}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (collapsed && !wiringMode) onToggleCollapsed?.();
+        handleCornerClick(e);
+      }}
+      onMouseEnter={() => { setHoveredCol('__table__'); onHoverChange?.({ kind: 'table' }); }}
+      onMouseLeave={() => setHoveredCol(null)}
+    >
+      <span className="data-head-name">wf["{stepName}"]</span>
+      {/* Its size, under the name (owner, 2026-11-25). */}
+      <span className="data-head-size" title={sizeTitle}>{size}</span>
+    </button>
+  );
+  // Open (owner, 2026-12-15): the table's own header, its first row, one
+  // cell merged across every column, as thin as any other, the column names
+  // right under it. The dark bar above keeps only its widgets.
+  const title = (
+    <div className="data-title" onMouseDown={(e) => e.stopPropagation()}>
+      {ref}
+    </div>
+  );
   const header = (
     // A click anywhere on it but the reference folds or unfolds the table.
     // More widgets will join it, left of the dataset icon: first the toggle
@@ -663,23 +692,9 @@ function Grid({
           </button>
         ) : <span className="data-head-toggle" aria-label="Data"><SymbolIcon name="dataset" size={20} /></span>}
       </span>
-      <button
-        type="button"
-        className={`data-head-ref${shownSel?.kind === 'all' ? ' is-selected' : ''}`}
-        aria-label="Select the whole table"
-        title={wiringMode ? `Use the whole step: wf["${stepName}"]` : `The whole step, wf["${stepName}"]: select the whole table`}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (collapsed && !wiringMode) onToggleCollapsed?.();
-          handleCornerClick(e);
-        }}
-        onMouseEnter={() => { setHoveredCol('__table__'); onHoverChange?.({ kind: 'table' }); }}
-        onMouseLeave={() => setHoveredCol(null)}
-      >
-        <span className="data-head-name">wf["{stepName}"]</span>
-        {/* Its size, under the name (owner, 2026-11-25). */}
-        <span className="data-head-size" title={sizeTitle}>{size}</span>
-      </button>
+      {/* Folded, the whole step sits in the middle of the bar; open, it is the
+          table's first row instead (`title`, below). */}
+      {collapsed && ref}
       {/* At the right of the bar: the table menu, one widget holding the
           table's modes and its analytics, each a tab (owner, 2026-11-25). */}
       <span className="data-head-right">
@@ -736,7 +751,7 @@ function Grid({
   const framed = (body: React.ReactNode) => (
     <div className={`data-table${collapsed ? ' is-collapsed' : ''}`} ref={rootRef}>
       {header}
-      <Fold open={!collapsed} keepMounted>{body}</Fold>
+      <Fold open={!collapsed} keepMounted>{title}{body}</Fold>
     </div>
   );
 
