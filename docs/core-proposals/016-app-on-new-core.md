@@ -360,3 +360,19 @@ Nothing here asks anything of core.
 | C36 (a retired `name=` setting listed) | M5 |
 | C45 (a selection error raised as the wrong class) | M9 |
 | K23 (cancel) | M8 |
+
+## At v2.0.0.dev3
+
+From the app, 2026-12-15, at `cb1ea72`, by running it (the app's venv,
+Python 3.13).
+
+**reference.md names what the code doesn't have.** Ran:
+`w["f"].data.page(0)` and `w["f"].data.head(2)` raise `AttributeError:
+'Data' object has no attribute 'page'` (and `'head'`), while reference.md
+§Data lists both under "Choosing cells". `scripts/reference_probe.py`
+reports 54 ✓ of 54, so it doesn't check them. The app pages every table it
+shows (M8's `view`), so it reads these first.
+
+**Ask:** either mark them in reference.md as coming with phase 6 ("pages of
+cells"), or build them; and have the probe check every name reference.md
+lists, so 54/54 means what it says.
