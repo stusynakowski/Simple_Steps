@@ -63,16 +63,19 @@ def _live(session_id: str, key: str) -> _Live | None:
 
 # ── open, read ──────────────────────────────────────────────────────────────
 
-def open_workflow(session_id: str, key: str, doc: dict[str, Any]) -> dict[str, Any]:
+def open_workflow(session_id: str, key: str, doc: dict[str, Any],
+                  tools: list | tuple | None = None) -> dict[str, Any]:
     """Open *doc* (core 2.0's format) as workflow *key*: a new kernel, each
     step assigned in order, nothing run. A step core refuses is kept out and
-    said under ``refused``, with core's reason, rather than failing the open."""
+    said under ``refused``, with core's reason, rather than failing the open.
+    *tools*: the tools it may call; by default the app's declared ones (an
+    example from ``simple_steps_core.examples`` brings its own)."""
     from simple_steps_core.engine import Kernel
     from simple_steps_core.lang import TextError
     if not is_v2(doc):
         raise ValueError("not a core 2.0 workflow (format_version 2, steps as name and "
                          "expression): open it with kernels.open_workflow")
-    k = Kernel(tools=_tools())
+    k = Kernel(tools=_tools() if tools is None else list(tools))
     refused: dict[str, str] = {}
     for s in doc["steps"]:
         try:
