@@ -74,3 +74,18 @@ def test_the_adapter_gives_what_core_gives(name):
 def test_a_workflow_in_the_app_s_format_is_not_opened_here():
     with pytest.raises(ValueError, match="not a core 2.0 workflow"):
         core2.open_workflow("test-core2-examples", "x", {"steps": [{"name": "a", "formula": "=f()"}]})
+
+
+def test_the_app_s_own_workflow_files_never_open_in_core_2():
+    """Only a file that says it's written in core 2.0's syntax opens there
+    (core's D71, "core": "2.0"): the app's own files are format_version 2
+    with {name, expression} steps too, in 1.x's syntax (found 2026-12-21)."""
+    import json
+    from pathlib import Path
+    files = sorted((Path(__file__).resolve().parents[1] / "src" / "SIMPLE_STEPS" / "examples")
+                   .rglob("*.simple-steps-workflow"))
+    assert len(files) >= 13
+    for f in files:
+        assert not core2.is_v2(json.loads(f.read_text())), f.name
+    for name in examples.names():
+        assert core2.is_v2(examples.saved(name)), name
