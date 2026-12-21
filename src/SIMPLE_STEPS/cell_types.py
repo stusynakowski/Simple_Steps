@@ -96,7 +96,7 @@ _PLAIN = (str, bool, int, float, np.generic, _dt.date, _dt.time, _dt.timedelta,
 
 def is_plain(value: Any) -> bool:
     """Text, numbers, dates, ``None`` and missing values need no cell type."""
-    return value is None or isinstance(value, _PLAIN) or value is pd.NaT
+    return value is None or isinstance(value, _PLAIN) or value is pd.NaT or value is pd.NA
 
 
 def _is_missing(value: Any) -> bool:
