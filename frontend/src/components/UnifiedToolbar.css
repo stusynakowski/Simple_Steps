@@ -723,52 +723,57 @@ button.ut-status-pill:hover {
   50%       { opacity: 0.55; }
 }
 
-/* ── Workflow menu (WorkflowMenu.tsx; owner, 2026-11-24): the groups, and a
-   new group from a map of the steps. Drawn in a step menu's popover. ── */
-[data-testid="workflow-menu-pop"] { width: min(420px, calc(100vw - 32px)); }
-.wm-section {
-  margin: 10px 0 4px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #8a8f98;
+/* ── Workflow management (WorkflowSections.tsx; owner, 2026-12-21): the
+   ⋮ right of the run options. Its popover lists the sections, then makes a
+   new one from a map of the steps. Laid out as the other step popovers. ── */
+[data-testid="workflow-menu-pop"] { width: min(340px, calc(100vw - 32px)); }
+/* A click leaves no focus ring on a toolbar button (Run options, ⋮); the keyboard's still shows. */
+.ut-btn:focus:not(:focus-visible) { outline: none; }
+.wm-empty { padding: 2px 0 4px; font-size: 12px; color: #8a8f98; }
+.wm-list { display: flex; flex-direction: column; margin: 0 -4px; }
+.wm-group-row {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 5px 4px; border-radius: 4px; font-size: 12.5px;
 }
-.wm-section:first-of-type { margin-top: 2px; }
-.wm-empty, .wm-hint { font-size: 11.5px; color: #8a8f98; margin-bottom: 6px; }
-.wm-group-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; font-size: 12.5px; }
-.wm-swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
-.wm-group-name { font-weight: 600; color: #222; }
-.wm-group-steps { margin-left: auto; color: #6b7079; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The map: a chip per step in its colour; a grouped step carries its
-   group's colour along its top, and the picked run is outlined. */
-.wm-map { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.wm-group-row:hover { background: #f4f5f7; }
+.wm-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.wm-group-name { font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-group-steps { margin-left: auto; color: #8a8f98; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-group-count {
+  flex: none; min-width: 18px; padding: 0 5px; border-radius: 9px;
+  background: #eef0f3; color: #6b7079; font-size: 11px; line-height: 18px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* The map: a chip per step in its colour; a step already in a section is
+   dimmed with that section's colour along its top; the pick is outlined. */
+.wm-map { display: flex; flex-wrap: wrap; gap: 4px; }
 .wm-chip {
   padding: 3px 8px;
   border: none;
   border-radius: 4px;
   background: var(--chip);
-  box-shadow: inset 0 3px 0 var(--group);
+  box-shadow: inset 0 2px 0 var(--group);
   color: #fff;
   font-size: 11.5px;
   font-weight: 600;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
   cursor: pointer;
-  opacity: 0.75;
 }
-.wm-chip:hover { opacity: 1; }
-.wm-chip.on { opacity: 1; outline: 2px solid #1f6fd1; outline-offset: 1px; }
+.wm-chip.grouped { opacity: 0.45; }
+.wm-chip:hover { filter: brightness(1.08); }
+.wm-chip.on { outline: 2px solid #2563eb; outline-offset: 1px; }
 .wm-chip:focus:not(:focus-visible) { outline: none; }
-.wm-chip.on:focus:not(:focus-visible) { outline: 2px solid #1f6fd1; }
-.wm-error { font-size: 11.5px; color: #c0392b; margin-bottom: 6px; }
+.wm-chip.on:focus:not(:focus-visible) { outline: 2px solid #2563eb; }
+.wm-hint, .wm-error { margin: 6px 0 8px; font-size: 11px; color: #8a8f98; }
+.wm-error { color: #c0392b; }
 .wm-new { display: flex; gap: 6px; }
 .wm-name {
   flex: 1; min-width: 0; height: 26px; padding: 0 8px;
-  border: 1px solid #d0d4da; border-radius: 4px; font-size: 12px;
+  border: 1px solid #d9dde2; border-radius: 4px; background: #fff; color: #222; font: inherit; font-size: 12px;
 }
+.wm-name:focus { outline: none; border-color: #2563eb; }
 .wm-group-btn {
   height: 26px; padding: 0 12px;
-  border: none; border-radius: 4px;
-  background: #1f6fd1; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
+  border: 1px solid #2563eb; border-radius: 4px;
+  background: #2563eb; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
 }
-.wm-group-btn:disabled { background: #c9ced6; cursor: default; }
+.wm-group-btn:disabled { background: transparent; border-color: #d9dde2; color: #a3a8b0; cursor: default; }

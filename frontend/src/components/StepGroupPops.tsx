@@ -55,7 +55,7 @@ export function GroupControls({ workflow, group, color, folded, allOpen, onRun, 
               autoFocus
               onChange={(e) => onMeta(group.name, { notes: e.target.value })}
               onBlur={() => setEditingNotes(false)}
-              placeholder="What this group is for (Markdown)"
+              placeholder="What this section is for (Markdown)"
             />
           ) : (
             <div className="step-notes-body" onDoubleClick={() => setEditingNotes(true)} title="Double-click to edit">
@@ -68,12 +68,12 @@ export function GroupControls({ workflow, group, color, folded, allOpen, onRun, 
           )}
         </div>
       </StepMenu>
-      <StepMenu icon="more_horiz" iconSize={16} text="Group menu" label={`${group.name}'s menu`} testId="group-menu"
+      <StepMenu icon="more_horiz" iconSize={16} text="Section menu" label={`${group.name}'s menu`} testId="group-menu"
         className="step-header-btn" align="right">
         {(close) => (
           <>
             <StepMenuItems onClose={close} items={[
-              { icon: 'play_arrow', label: 'Run group', hint: blocked ?? `${status}${waiting ? ` · ${waiting} to run` : ''}`,
+              { icon: 'play_arrow', label: 'Run section', hint: blocked ?? `${status}${waiting ? ` · ${waiting} to run` : ''}`,
                 disabled: !!blocked, onClick: () => onRun(group.name, false), testId: 'run-group' },
               { icon: 'refresh', label: 'Run again', hint: blocked ?? 'even if up to date',
                 disabled: !!blocked, onClick: () => onRun(group.name, true), testId: 'run-group-again' },
@@ -98,7 +98,7 @@ export function GroupControls({ workflow, group, color, folded, allOpen, onRun, 
         )}
       </StepMenu>
       </>}
-      <button type="button" className="step-header-btn" title={folded ? 'Unfold the group' : 'Minimize: fold the group into one header'}
+      <button type="button" className="step-header-btn" title={folded ? 'Unfold the section' : 'Minimize: fold the section into one header'}
         aria-label={folded ? `Unfold ${group.name}` : `Minimize ${group.name}`} data-testid="group-fold" onClick={onFold}>
         <SymbolIcon name="minimize" size={13} />
       </button>
@@ -161,7 +161,7 @@ function GroupSettings({ workflow, group, color, onRename, onSteps, onMeta, onUn
           onBlur={commit}
         />
       </label>
-      {refused && <div className="group-set-error">A group needs a name no other group has.</div>}
+      {refused && <div className="group-set-error">A section needs a name no other section has.</div>}
       {group.problem && <div className="group-set-error">{group.problem}</div>}
       <div className="group-set-row group-set-steps-row">
         <span>Steps</span>
@@ -175,7 +175,7 @@ function GroupSettings({ workflow, group, color, onRename, onSteps, onMeta, onUn
                 <button
                   type="button"
                   aria-label={`Take ${label(id)} out of ${group.name}`}
-                  title={can ? `Take ${label(id)} out` : group.steps.length === 1 ? 'Its only step: Ungroup instead' : 'Only a step at either end can leave'}
+                  title={can ? `Take ${label(id)} out` : group.steps.length === 1 ? 'Its only step: remove the section instead' : 'Only a step at either end can leave'}
                   disabled={!can}
                   data-testid={`group-chip-remove-${label(id)}`}
                   onClick={() => onSteps(group.name, group.steps.filter((x) => x !== id))}
@@ -201,7 +201,7 @@ function GroupSettings({ workflow, group, color, onRename, onSteps, onMeta, onUn
       </div>
       <div className="group-set-row">
         <span>Colour</span>
-        <div className="group-pop-colors" role="radiogroup" aria-label="Group colour">
+        <div className="group-pop-colors" role="radiogroup" aria-label="Section colour">
           {tones.map((c) => (
             <button
               key={c}
@@ -218,7 +218,7 @@ function GroupSettings({ workflow, group, color, onRename, onSteps, onMeta, onUn
       </div>
       <button type="button" className="step-menu-item danger group-set-ungroup" data-testid="ungroup" onClick={() => onUngroup(group.name)}>
         <SymbolIcon name="ungroup" size={15} />
-        <span className="step-menu-label">Ungroup</span>
+        <span className="step-menu-label">Remove section</span>
       </button>
     </div>
   );

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
 import './DetachedStepWindow.css';
 import SymbolIcon from './SymbolIcon';
+import TipButton from './TipButton';
 
 type SnapZone = 'left' | 'right' | 'top' | null;
 
@@ -269,33 +270,30 @@ export default function FloatingWindow({ title, color, initialPosition, onClose,
           </div>
           <div className="dsw-titlebar-slot" ref={setTitleSlot} />
           <div className="dsw-titlebar-actions">
-            <button
-              type="button"
+            <TipButton
               className="dsw-btn"
-              title={minimized ? 'Restore' : 'Minimize'}
+              tip={minimized ? 'Restore' : 'Minimize'}
               aria-label={minimized ? 'Restore' : 'Minimize'}
               onClick={toggleMinimize}
             >
               <SymbolIcon name={minimized ? 'arrow_drop_down' : 'minimize'} size={14} />
-            </button>
-            <button
-              type="button"
+            </TipButton>
+            <TipButton
               className="dsw-btn"
-              title={maximized ? 'Restore window' : 'Maximize window'}
+              tip={maximized ? 'Restore window' : 'Maximize window'}
               aria-label={maximized ? 'Restore window' : 'Maximize window'}
               onClick={toggleMaximize}
             >
               <SymbolIcon name={maximized ? 'close_fullscreen' : 'open_in_full'} size={13} />
-            </button>
-            <button
-              type="button"
+            </TipButton>
+            <TipButton
               className="dsw-btn dsw-btn-close"
-              title="Close window"
+              tip="Close window"
               aria-label="Close window"
               onClick={onClose}
             >
               <SymbolIcon name="close" size={14} />
-            </button>
+            </TipButton>
           </div>
         </div>
 

@@ -184,7 +184,7 @@ export default function StepMinimap({ scroller, steps, groups = [], onOpen }: {
             type="button"
             className={`step-minimap-step step-minimap-group run-paint${g.first === 0 ? ' first' : ''}${g.run ? ` run-${g.run.kind}` : ''}`}
             style={{ left, width, '--fill': fill } as React.CSSProperties}
-            aria-label={`Go to steps ${g.first + 1}–${g.last + 1}, group ${g.name}`}
+            aria-label={`Go to steps ${g.first + 1}–${g.last + 1}, section ${g.name}`}
             data-testid={`minimap-group-${g.name}`}
             onClick={(e) => { e.stopPropagation(); setHover(null); jump(groupLeft(g)); }}
           >

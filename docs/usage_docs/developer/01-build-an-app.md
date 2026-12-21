@@ -151,7 +151,7 @@ app = App(
   `{"gradient": [...]}` (two or more colours). Either is blended across the
   workflow with its colours as stops, the first step the first colour and the
   last step the last, so a longer workflow gets finer steps between the same
-  colours. List them in the order they should flow. A step group takes the
+  colours. List them in the order they should flow. A section of steps takes the
   palette's tone where it sits, a little deeper.
 - Colours are `#rrggbb`. Header text is white: pick mid-to-dark colours.
 - A bad colour, a one-colour gradient or an unknown name stops the `App` with

@@ -37,6 +37,8 @@ interface UnifiedToolbarProps {
   latestLog?: LogEntry;
   /** The workflow's run options, a menu right of Run and Stop. */
   runOptions?: StepMenuItem[];
+  /** Workflow management (sections), a ⋮ right of the run options. */
+  managementMenu?: React.ReactNode;
 }
 
 export default function UnifiedToolbar({
@@ -56,6 +58,7 @@ export default function UnifiedToolbar({
   connection,
   latestLog,
   runOptions,
+  managementMenu,
 }: UnifiedToolbarProps) {
   const running = pipelineMeta?.counts.running ?? 0;
   const errors = pipelineMeta?.counts.errors ?? 0;
@@ -115,6 +118,7 @@ export default function UnifiedToolbar({
               items={runOptions}
             />
           )}
+          {managementMenu}
         </div>
 
         <div className="ut-divider" />

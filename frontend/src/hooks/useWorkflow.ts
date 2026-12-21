@@ -977,14 +977,14 @@ export default function useWorkflow() {
     setWorkflow(workflowRef.current);
     scheduleSync(0);
   }, [scheduleSync]);
-  /** Group the consecutive steps *ids*, named `group N`; returns its name. */
+  /** Group the consecutive steps *ids*, named `section N`; returns its name. */
   const groupSteps = useCallback((ids: string[]): string => {
     const order = workflowRef.current.steps.map((s) => s.id);
     const at = (id: string) => order.indexOf(id);
     const taken = new Set((workflowRef.current.groups ?? []).map((g) => g.name));
     let n = taken.size + 1;
-    while (taken.has(`group ${n}`)) n += 1;
-    const name = `group ${n}`;
+    while (taken.has(`section ${n}`)) n += 1;
+    const name = `section ${n}`;
     setGroups((groups) => [...groups, { name, steps: [...ids].sort((a, b) => at(a) - at(b)) }]
       .sort((a, b) => at(a.steps[0]) - at(b.steps[0])));
     return name;
@@ -1045,7 +1045,7 @@ export default function useWorkflow() {
     };
     const before = new Map(workflowRef.current.steps.map((s) => [s.id, s.status]));
     setRunError(name, undefined);
-    addLog('info', `Running group "${name}"${force ? ' again' : ''}`, { detail: `Steps: ${group.steps.map((id) => workflowRef.current.steps.find((s) => s.id === id)?.label).join(', ')}` });
+    addLog('info', `Running section "${name}"${force ? ' again' : ''}`, { detail: `Steps: ${group.steps.map((id) => workflowRef.current.steps.find((s) => s.id === id)?.label).join(', ')}` });
     setStatus(() => 'running');
     const last = workflowRef.current.steps.find((s) => s.id === group.steps[group.steps.length - 1]);
     try {
@@ -1058,12 +1058,12 @@ export default function useWorkflow() {
       await showOutputs({ ...res.metrics.outputs, ...(last ? { [last.label]: res.output_ref_id } : {}) });
       applyStepStates(res.metrics.steps);
       applyGroupStates(res.metrics.groups);
-      addLog('success', `Group "${name}" ran`);
+      addLog('success', `Section "${name}" ran`);
     } catch (error) {
       setStatus((s) => before.get(s.id) ?? s.status);
       const backendErr = (error as { backendError?: BackendError })?.backendError;
       const why = backendErr?.detail || (error instanceof Error ? error.message : String(error));
-      addLog('error', `Group "${name}" failed: ${why}`, { detail: backendErr?.traceback });
+      addLog('error', `Section "${name}" failed: ${why}`, { detail: backendErr?.traceback });
       // On the group's band, not only in the log (owner, 2026-11-18).
       setRunError(name, why.replace(/^Error executing step:\s*/, ''));
       scheduleSync(0);   // core says where each step stands now

@@ -8,7 +8,7 @@ import CanvasZoom, { useCanvasZoom } from './CanvasZoom';
 import { runState, groupRunState, groupErrorLabel } from '../utils/runState';
 import GroupBand from './GroupBand';
 import { GroupControls } from './StepGroupPops';
-import WorkflowMenu from './WorkflowMenu';
+import WorkflowSections from './WorkflowSections';
 import FoldedGroup from './FoldedGroup';
 
 /** The groups folded in this browser for the workflow under *key*. */
@@ -238,8 +238,8 @@ export default function MainLayout() {
     box.querySelectorAll('.column-wrapper').forEach((c) => ro?.observe(c));
     return () => ro?.disconnect();
   });
-  // The toolbar's Workflow menu (owner, 2026-11-24): open, and the step a
-  // step's "Group this step" opened it with.
+  // Workflow management, the ⋮ right of the run options (owner, 2026-12-21):
+  // open, and the step a step's "Start a section here" opened it with.
   const [workflowMenu, setWorkflowMenu] = useState<{ open: boolean; pick: string | null }>({ open: false, pick: null });
   // Folded groups (dev_plan/141 §3.3): each viewer's own, kept in this
   // browser per workflow, never in the workflow file.
@@ -255,9 +255,9 @@ export default function MainLayout() {
     if (!next.delete(name)) next.add(name);
     setFolded(next);
   };
-  /** A step's "Group this step": the Workflow menu, with that step picked for a new group. */
+  /** A step's "Start a section here": workflow management, with that step picked for a new section. */
   const makeGroup = (id: string) => setWorkflowMenu({ open: true, pick: id });
-  /** Group *ids* as *name* (or the next `group N` when empty). */
+  /** A section of *ids*, named *name* (or the next `section N` when empty). */
   const newGroup = (ids: string[], name: string) => {
     const made = groupSteps(ids);
     if (name) renameGroup(made, name);
@@ -987,15 +987,8 @@ export default function MainLayout() {
           { icon: 'cleaning_services', label: 'Clear all outputs', hint: 'not yet',
             onClick: () => {}, disabled: true, testId: 'btn-clear-all-outputs' },
         ]}
-        overviewMenu={
-          <WorkflowOverview
-            name={workflow.name || 'Untitled'}
-            steps={workflow.steps}
-            resources={resourceState.summary}
-          />
-        }
-        workflowSlot={<>
-          <WorkflowMenu
+        managementMenu={
+          <WorkflowSections
             workflow={workflow}
             open={workflowMenu.open}
             pick={workflowMenu.pick}
@@ -1008,6 +1001,15 @@ export default function MainLayout() {
             colorOfGroup={colorOfGroup}
             onGroup={newGroup}
           />
+        }
+        overviewMenu={
+          <WorkflowOverview
+            name={workflow.name || 'Untitled'}
+            steps={workflow.steps}
+            resources={resourceState.summary}
+          />
+        }
+        workflowSlot={<>
           <WorkflowNotesToggle
             open={notesOpen}
             hasNotes={typeof workflow.meta?.notes === 'string' && !!workflow.meta.notes.trim()}

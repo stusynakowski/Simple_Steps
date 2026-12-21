@@ -30,7 +30,7 @@ export const RUN_ICON: Partial<Record<RunKind, SymbolName>> = {
 
 /** A step group's run state, the group as one step, from core's state for it (dev_plan/141). */
 export function groupRunState(group: { state?: string; needsRun?: Record<string, string>; problem?: string; runError?: string }): RunState {
-  if (group.problem) return { kind: 'blocked', text: `can't group: ${group.problem}` };
+  if (group.problem) return { kind: 'blocked', text: `can't make the section: ${group.problem}` };
   if (group.runError) return { kind: 'failed', text: `didn't run: ${group.runError}` };
   const waiting = Object.keys(group.needsRun ?? {});
   const needs = waiting.length ? ` (${waiting.join(', ')} need${waiting.length === 1 ? 's' : ''} a run)` : '';

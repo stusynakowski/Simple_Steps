@@ -1,15 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { StepGroup, Workflow } from '../types/models';
 import { StepPop, popUnder, type PopAt } from './StepMenu';
+import SymbolIcon from './SymbolIcon';
+import { useHoverTip } from './useHoverTip';
 
 /**
- * The workflow toolbar's Workflow menu (owner, 2026-11-24), between Overview
- * and the notes: the workflow's groups, and a new group made from a map of
- * its steps — click a step, shift-click another, name it, Group. A step's
- * "Group this step" opens it with that step picked. Each group's own
- * running, notes and settings are on its band (StepGroupPops).
+ * Workflow management (owner, 2026-12-21): a ⋮ right of the workflow's run
+ * options, shown only when asked for. It opens the workflow's **sections**
+ * (consecutive steps under one header; the UI's word, core 1.x's "stage",
+ * the code's "group") and a new section made from a map of its steps: click
+ * a step, shift-click another, name it, Make section. A step's "Start a
+ * section here" opens it with that step picked. Each section's own running,
+ * notes and settings are on its band (StepGroupPops).
  */
-export default function WorkflowMenu({ workflow, open, pick, onOpen, onClose, colorOfStep, colorOfGroup, onGroup }: {
+export default function WorkflowSections({ workflow, open, pick, onOpen, onClose, colorOfStep, colorOfGroup, onGroup }: {
   workflow: Workflow;
   open: boolean;
   /** A step to start the new group from (a step's "Group this step"). */
@@ -26,6 +30,7 @@ export default function WorkflowMenu({ workflow, open, pick, onOpen, onClose, co
   const groups = workflow.groups ?? [];
   const steps = workflow.steps;
   const groupOf = (id: string) => groups.find((g) => g.steps.includes(id));
+  const { tipProps, tip } = useHoverTip('Workflow management', open);
 
   // The picked run of steps, as indexes (from ≤ to once ordered), and the new group's name.
   const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
@@ -53,41 +58,46 @@ export default function WorkflowMenu({ workflow, open, pick, onOpen, onClose, co
   };
 
   return (
-    <div className="ut-group">
+    // Drawn as the run options' button is, beside it (owner, 2026-12-21).
+    <div className="step-menu">
       <button
         ref={button}
         type="button"
-        className={`ut-dropdown-trigger${open ? ' active' : ''}`}
-        title="The workflow's groups: make and see them"
+        className={`btn-icon step-menu-toggle ut-btn ut-btn-run-options${open ? ' active' : ''}`}
+        aria-label="Workflow management"
+        aria-haspopup="dialog"
         data-testid="workflow-menu"
         aria-expanded={open}
         onClick={() => (open ? onClose() : onOpen())}
+        {...tipProps}
       >
-        <span>Workflow</span>
-        <span className="ut-badge">{groups.length}</span>
-        <span className="ut-caret">▾</span>
+        <SymbolIcon name="more_vert" size={18} />
       </button>
+      {tip}
       {open && at && (
-        <StepPop at={at} label="Workflow menu" title="Workflow" anchor={button} onClose={onClose} testId="workflow-menu-pop">
-          <div className="wm-section">Groups</div>
+        <StepPop at={at} label="Workflow management" title="Sections" anchor={button} onClose={onClose} testId="workflow-menu-pop">
           {groups.length === 0 ? (
-            <div className="wm-empty">No groups yet: pick steps below.</div>
-          ) : groups.map((g) => {
-            const first = steps.find((s) => s.id === g.steps[0])?.label ?? '?';
-            const last = steps.find((s) => s.id === g.steps[g.steps.length - 1])?.label ?? '?';
-            return (
-              <div key={g.name} className="wm-group-row" data-testid={`wm-group-${g.name}`}>
-                <span className="wm-swatch" style={{ background: colorOfGroup(g) }} />
-                <span className="wm-group-name">{g.name}</span>
-                <span className="wm-group-steps">
-                  {g.steps.length === 1 ? first : `${first} → ${last}`} · {g.steps.length} step{g.steps.length === 1 ? '' : 's'}
-                </span>
-              </div>
-            );
-          })}
+            <div className="wm-empty">No sections yet.</div>
+          ) : (
+            <div className="wm-list">
+              {groups.map((g) => {
+                const first = steps.find((s) => s.id === g.steps[0])?.label ?? '?';
+                const last = steps.find((s) => s.id === g.steps[g.steps.length - 1])?.label ?? '?';
+                return (
+                  <div key={g.name} className="wm-group-row" data-testid={`wm-group-${g.name}`}>
+                    <span className="wm-swatch" style={{ background: colorOfGroup(g) }} />
+                    <span className="wm-group-name">{g.name}</span>
+                    <span className="wm-group-steps">
+                      {g.steps.length === 1 ? first : `${first} – ${last}`}
+                    </span>
+                    <span className="wm-group-count">{g.steps.length}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
-          <div className="wm-section">New group</div>
-          <div className="wm-hint">Click a step, shift-click another: the steps between join too.</div>
+          <div className="step-menu-subheader">New section</div>
           <div className="wm-map" data-testid="wm-map">
             {steps.map((s, i) => {
               const g = groupOf(s.id);
@@ -107,19 +117,21 @@ export default function WorkflowMenu({ workflow, open, pick, onOpen, onClose, co
               );
             })}
           </div>
-          {clash && <div className="wm-error">{clash.label} is already in {groupOf(clash.id)!.name}: a step is in one group at most.</div>}
+          {clash
+            ? <div className="wm-error">{clash.label} is already in {groupOf(clash.id)!.name}.</div>
+            : <div className="wm-hint">Click a step; shift-click to take in the steps up to another.</div>}
           <div className="wm-new">
             <input
               className="wm-name"
               value={name}
-              placeholder="name (optional)"
-              aria-label="The new group's name"
+              placeholder="Name (optional)"
+              aria-label="The new section's name"
               data-testid="wm-name"
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') group(); }}
             />
             <button type="button" className="wm-group-btn" disabled={!picked.length || !!clash} data-testid="wm-group" onClick={group}>
-              Group{picked.length ? ` ${picked.length}` : ''}
+              Make section
             </button>
           </div>
         </StepPop>

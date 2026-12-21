@@ -17,6 +17,7 @@ import StepWidget from './StepWidget';
 import type { PanelId } from './stepPanels';
 import StepOverview from './StepOverview';
 import StepMenu, { StepMenuItems } from './StepMenu';
+import TipButton from './TipButton';
 import SymbolIcon, { type SymbolName } from './SymbolIcon';
 import { runState, RUN_ICON } from '../utils/runState';
 import Markdown from 'react-markdown';
@@ -540,7 +541,7 @@ export default function OperationColumn({
             { icon: 'arrow_forward', label: 'Move right', onClick: () => onMove?.(stepIndex + 1),
               disabled: !onMove || stepIndex >= (stepCount ?? 1) - 1 },
             // Not in a group: make it one (dev_plan/141); the group's settings open to add steps.
-            ...(!group && onMakeGroup ? [{ icon: 'stacks' as SymbolName, label: 'Group this step', onClick: onMakeGroup,
+            ...(!group && onMakeGroup ? [{ icon: 'stacks' as SymbolName, label: 'Start a section here', onClick: onMakeGroup,
               testId: 'step-make-group' }] : []),
           ]} />
           <div className="step-menu-divider" role="separator" />
@@ -660,12 +661,11 @@ export default function OperationColumn({
   // window's title bar.
   const headerButtons = (
     <>
-      <button
-        type="button"
+      <TipButton
         className={`step-header-btn step-notes-toggle${notesOpen ? ' open' : ''}`}
         aria-expanded={notesOpen}
         aria-label={notesOpen ? `Fold ${step.label}'s notes` : hasNotes ? `Show ${step.label}'s notes` : `Add notes to ${step.label}`}
-        title={notesOpen ? 'Fold the notes' : hasNotes ? `Notes: ${firstLine(step.notes!)}` : 'Add notes'}
+        tip={notesOpen ? 'Fold the notes' : hasNotes ? `Notes: ${firstLine(step.notes!)}` : 'Add notes'}
         data-testid="step-notes-toggle"
         onClick={toggleNotes}
       >
@@ -673,7 +673,7 @@ export default function OperationColumn({
         <SymbolIcon name="sticky_note_2" size={14} />
         <span className="step-header-btn-text">Notes</span>
         <SymbolIcon name="arrow_drop_down" size={14} className="step-notes-chevron" />
-      </button>
+      </TipButton>
       {/* The step menu (owner, 2026-11-25): its parts as expanders.
           Other ways to run it are ⋮, by ▶. */}
       <StepMenu icon="more_horiz" iconSize={16} text="Step menu" label="Step menu" testId="step-settings" className="step-header-btn" align="right">
@@ -742,24 +742,22 @@ export default function OperationColumn({
           onClick={(e) => e.stopPropagation()}
         >
           {!isMinimized && onMinimizeStep && (
-            <button
-              type="button"
+            <TipButton
               className="step-header-btn"
               onClick={(e) => { e.stopPropagation(); onMinimizeStep(); }}
-              title="Minimize"
+              tip="Minimize"
               aria-label={`Minimize ${step.label}`}
             >
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
                 <line x1="5" y1="12" x2="19" y2="12" />
               </svg>
-            </button>
+            </TipButton>
           )}
           {onMaximize && (
-            <button
-              type="button"
+            <TipButton
               className="step-header-btn"
               onClick={(e) => { e.stopPropagation(); onMaximize(); }}
-              title={isMaximized ? 'Restore size' : 'Maximize'}
+              tip={isMaximized ? 'Restore size' : 'Maximize'}
               aria-label={`${isMaximized ? 'Restore' : 'Maximize'} ${step.label}`}
             >
               {isMaximized ? (
@@ -771,7 +769,7 @@ export default function OperationColumn({
                   <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
                 </svg>
               )}
-            </button>
+            </TipButton>
           )}
         </div>
       </div>
