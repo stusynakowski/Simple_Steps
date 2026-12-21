@@ -17,8 +17,9 @@ interface DetachedStepWindowProps extends Omit<ColumnProps, WindowManaged> {
 
 /**
  * A step pulled off the canvas into its own window: the whole step, with
- * every feature it has in place. Its header's minimize and maximize act on
- * the window.
+ * every feature it has in place. The window's title bar is its only header:
+ * the step's run icon, Notes and Step menu sit in it, beside the window's
+ * minimize, maximize and close.
  */
 export default function DetachedStepWindow({ initialPosition, onClose, ...column }: DetachedStepWindowProps) {
   return (
@@ -38,8 +39,7 @@ function StepInWindow(column: Omit<ColumnProps, WindowManaged>) {
       isMaximized={win?.maximized ?? false}
       zIndex={1}
       onActivate={() => {/* always open in a window */}}
-      onMinimizeStep={win?.toggleMinimize}
-      onMaximize={win?.toggleMaximize}
+      headerSlot={win?.titleSlot ?? null}
     />
   );
 }

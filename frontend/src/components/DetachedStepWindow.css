@@ -278,3 +278,38 @@
   white-space: nowrap;
   z-index: 10;
 }
+
+/* The step's own controls in the title bar (its run icon, Notes, Step menu):
+   always shown, inline, instead of on an arrow header's hover. */
+.dsw-titlebar-slot { display: flex; align-items: center; flex-shrink: 0; }
+.dsw-step-controls { display: flex; align-items: center; gap: 4px; margin-left: 8px; }
+.dsw-step-controls .step-run-icon { position: static; transform: none; }
+.dsw-step-controls .step-header-btn { border-radius: 3px; }
+.dsw-step-controls .step-notes-toggle { width: auto; height: 20px; padding: 0 3px 0 6px; gap: 3px; }
+.dsw-step-controls .step-menu-toggle.step-header-btn {
+  width: auto;
+  height: 20px;
+  min-width: 0;
+  gap: 4px;
+  padding: 0 4px 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border: none;
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+}
+.dsw-step-controls .step-menu-toggle.step-header-btn:hover,
+.dsw-step-controls .step-menu-toggle.step-header-btn.active { background: rgba(0, 0, 0, 0.5); }
+/* As on the canvas: Notes and the Step menu show only while the title bar is
+   hovered (or has keyboard focus, or the menu is open); the run icon stays. */
+.dsw-step-controls > :not(.step-run-icon) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.dsw-titlebar:hover .dsw-step-controls > *,
+.dsw-step-controls:has(:focus-visible) > *,
+.dsw-step-controls:has(.step-menu-toggle.active) > * {
+  opacity: 1;
+  pointer-events: auto;
+}

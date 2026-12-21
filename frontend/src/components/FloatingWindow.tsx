@@ -9,6 +9,8 @@ export interface FloatingWindowControls {
   maximized: boolean;
   toggleMaximize: () => void;
   toggleMinimize: () => void;
+  /** A place in the title bar for the content's own controls (null until mounted). */
+  titleSlot: HTMLElement | null;
 }
 
 interface FloatingWindowProps {
@@ -58,6 +60,7 @@ export default function FloatingWindow({ title, color, initialPosition, onClose,
   const [snapped, setSnapped] = useState<SnapZone>(null);
   const [snapPreview, setSnapPreview] = useState<SnapZone>(null);
   const [size, setSize] = useState({ width: 420, height: 560 });
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
 
   // Remember pre-maximized / pre-snapped geometry so we can restore it
   const preMaximized = useRef<{ pos: { x: number; y: number }; size: { width: number; height: number } } | null>(null);
@@ -262,10 +265,9 @@ export default function FloatingWindow({ title, color, initialPosition, onClose,
           <div className="dsw-titlebar-label">
             <span className="dsw-step-dot" style={{ background: color }} />
             <span className="dsw-step-name">{title}</span>
-            <span className={`dsw-badge${snapped ? ' dsw-badge-snapped' : ''}`}>
-              {snapped ? `snapped ${snapped}` : 'detached'}
-            </span>
+            {snapped && <span className="dsw-badge dsw-badge-snapped">snapped {snapped}</span>}
           </div>
+          <div className="dsw-titlebar-slot" ref={setTitleSlot} />
           <div className="dsw-titlebar-actions">
             <button
               type="button"
@@ -299,7 +301,7 @@ export default function FloatingWindow({ title, color, initialPosition, onClose,
 
         {!minimized && (
           <div className="dsw-body">
-            <FloatingWindowContext.Provider value={{ maximized: isLocked, toggleMaximize, toggleMinimize }}>
+            <FloatingWindowContext.Provider value={{ maximized: isLocked, toggleMaximize, toggleMinimize, titleSlot }}>
               {children}
             </FloatingWindowContext.Provider>
           </div>

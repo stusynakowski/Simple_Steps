@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Step, StepRow } from '../types/models';
 import type { OperationDefinition, ResourceDeclaration } from '../services/api';
@@ -65,6 +66,9 @@ interface OperationColumnProps {
   /** Replace another step's formula (a select step this one made). */
   /** Called with the pointer position when the user drags the header far enough to detach */
   onDetach?: (position: { x: number; y: number }) => void;
+  /** In a window: no arrow header; its run icon, Notes and Step menu go
+   *  into this element, the window's title bar (null until it mounts). */
+  headerSlot?: HTMLElement | null;
   /** Live progress for row-iterating operations */
   progress?: ProgressEvent;
   pipelineStatus?: 'idle' | 'running' | 'paused';
@@ -249,6 +253,7 @@ export default function OperationColumn({
   resources,
   onDefineResource,
   onDetach,
+  headerSlot,
   onResizeStart,
   onResizeReset,
   progress,
@@ -651,6 +656,33 @@ export default function OperationColumn({
     </div>
   );
 
+  // Notes and the step menu: on the arrow header's bottom edge, or in a
+  // window's title bar.
+  const headerButtons = (
+    <>
+      <button
+        type="button"
+        className={`step-header-btn step-notes-toggle${notesOpen ? ' open' : ''}`}
+        aria-expanded={notesOpen}
+        aria-label={notesOpen ? `Fold ${step.label}'s notes` : hasNotes ? `Show ${step.label}'s notes` : `Add notes to ${step.label}`}
+        title={notesOpen ? 'Fold the notes' : hasNotes ? `Notes: ${firstLine(step.notes!)}` : 'Add notes'}
+        data-testid="step-notes-toggle"
+        onClick={toggleNotes}
+      >
+        {/* Named (owner, 2026-11-24): the bare icon was too small to find. */}
+        <SymbolIcon name="sticky_note_2" size={14} />
+        <span className="step-header-btn-text">Notes</span>
+        <SymbolIcon name="arrow_drop_down" size={14} className="step-notes-chevron" />
+      </button>
+      {/* The step menu (owner, 2026-11-25): its parts as expanders.
+          Other ways to run it are ⋮, by ▶. */}
+      <StepMenu icon="more_horiz" iconSize={16} text="Step menu" label="Step menu" testId="step-settings" className="step-header-btn" align="right">
+        {stepMenu}
+      </StepMenu>
+    </>
+  );
+  const inWindow = headerSlot !== undefined;
+
   return (
     <div
       ref={columnRef}
@@ -662,6 +694,10 @@ export default function OperationColumn({
       } as React.CSSProperties}
       data-testid={`operation-column-${step.id}`}
     >
+      {inWindow ? (headerSlot && createPortal(
+        <div className="dsw-step-controls">{runIcon}{headerButtons}</div>,
+        headerSlot,
+      )) : (
       <div className={`op-header${isDragHinting ? ' drag-detach-hint' : ''}`} onClick={handleColumnClick} onMouseDown={handleHeaderMouseDown} style={{ cursor: 'pointer', position: 'relative' }}>
         {/* The run's colour: the outer arrow, showing round the fill's sides. */}
         <div className="arrow-status run-paint" aria-hidden="true" />
@@ -696,29 +732,7 @@ export default function OperationColumn({
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
-          {!isMinimized && !isSqueezed && (
-            <button
-              type="button"
-              className={`step-header-btn step-notes-toggle${notesOpen ? ' open' : ''}`}
-              aria-expanded={notesOpen}
-              aria-label={notesOpen ? `Fold ${step.label}'s notes` : hasNotes ? `Show ${step.label}'s notes` : `Add notes to ${step.label}`}
-              title={notesOpen ? 'Fold the notes' : hasNotes ? `Notes: ${firstLine(step.notes!)}` : 'Add notes'}
-              data-testid="step-notes-toggle"
-              onClick={toggleNotes}
-            >
-              {/* Named (owner, 2026-11-24): the bare icon was too small to find. */}
-              <SymbolIcon name="sticky_note_2" size={14} />
-              <span className="step-header-btn-text">Notes</span>
-              <SymbolIcon name="arrow_drop_down" size={14} className="step-notes-chevron" />
-            </button>
-          )}
-          {!isMinimized && !isSqueezed && (
-            // The step menu (owner, 2026-11-25): its parts as expanders.
-            // Other ways to run it are ⋮, by ▶.
-            <StepMenu icon="more_horiz" iconSize={16} text="Step menu" label="Step menu" testId="step-settings" className="step-header-btn" align="right">
-              {stepMenu}
-            </StepMenu>
-          )}
+          {!isMinimized && !isSqueezed && headerButtons}
         </div>
         {/* Minimize and maximize: the header's top right, as a window's are
             (owner, 2026-11-24). Shown on hover, as the controls below. */}
@@ -761,6 +775,7 @@ export default function OperationColumn({
           )}
         </div>
       </div>
+      )}
 
       {/* Open, the notes are a Markdown description under the header, in
           its colour; hovered, a notepad button edits them in place (saved
