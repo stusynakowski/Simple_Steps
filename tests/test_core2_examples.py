@@ -47,13 +47,9 @@ def read_back(session: str, key: str) -> dict:
 
 
 #: differences the adapter is known to have, each exactly, with why: the test
-#: fails if one goes (take it off) or another appears
-KNOWN = {
-    # pd.NA (a nullable int column's missing value) isn't plain to cell_types.is_plain
-    # (pd.NaT is), so the grid types it "text" and shows "<NA>", not an empty cell
-    "all-orchestrations": ["failure: row 1 [{'withheld': 'text'}], should be [None]",
-                           "failure: row 3 [{'withheld': 'text'}], should be [None]"],
-}
+#: fails if one goes (take it off) or another appears. (pd.NA shown as "<NA>"
+#: was the first, fixed in cell_types.is_plain, 2026-12-21.)
+KNOWN: dict = {}
 
 
 @pytest.mark.parametrize("name", examples.names())
