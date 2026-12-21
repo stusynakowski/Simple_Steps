@@ -13,9 +13,10 @@ a cell's state are all core's.
 workflow in the app's own format stays on 1.x (``kernels.py``), unchanged.
 Nothing is translated between the two (owner, 2026-12-15).
 
-**What changes as core does:** when core ships ``k.handle`` (2.0.0a1), the
-inside of each function here becomes a message; the routes don't change.
-What core hasn't built yet is asked with ``simple_steps_core.planned``.
+**How it asks core:** only with core's messages, ``k.handle`` (core's
+``simple_steps_core.messages``, contract ``2.0.0a1``; D69, D70): steps by
+core's id, each change on the workflow's version. What core hasn't built yet
+is asked with ``simple_steps_core.planned``.
 """
 
 from __future__ import annotations
@@ -52,13 +53,31 @@ def _tools() -> list:
     return list(app_tools())
 
 
-def _plain(value: Any) -> Any:
-    return json.loads(json.dumps(value, default=str))
-
-
 def _live(session_id: str, key: str) -> _Live | None:
     with _GUARD:
         return _LIVE.get((session_id, key))
+
+
+# ── messages ────────────────────────────────────────────────────────────────
+
+def _ask(live: _Live, message: dict[str, Any]) -> dict[str, Any]:
+    """*message* (JSON) to core's ``k.handle``; its reply (JSON). Everything
+    this module asks core goes through here: the app speaks core's messages
+    (simple_steps_core.messages), never its objects."""
+    return live.kernel.handle(message)
+
+
+def _version(live: _Live) -> int:
+    return _ask(live, {"type": "Snapshot"})["version"]
+
+
+def _change(live: _Live, message: dict[str, Any]) -> dict[str, Any]:
+    """A change, made on the workflow's version now (UI3)."""
+    return _ask(live, {**message, "version": _version(live)})
+
+
+def _said(reply: dict[str, Any]) -> str:
+    return "; ".join(p["message"] for p in reply.get("problems", []))
 
 
 # ── open, read ──────────────────────────────────────────────────────────────
@@ -67,33 +86,33 @@ def open_workflow(session_id: str, key: str, doc: dict[str, Any],
                   tools: list | tuple | None = None, types: list | tuple = (),
                   loaded: dict | None = None) -> dict[str, Any]:
     """Open *doc* (core 2.0's format) as workflow *key*: a new kernel, its
-    resources defined, each step assigned in order, nothing run. A step core
-    refuses is kept out and said under ``refused``, with core's reason,
-    rather than failing the open. *tools*: the tools it may call; by default
-    the app's declared ones (an example from ``simple_steps_core.examples``
-    brings its own). *types*, *loaded*: its resource types and the
-    ready-made resources it's given (the app's own aren't wired yet)."""
+    resources defined, each step added in order, nothing run, all as core's
+    messages. A step core can't accept is kept, invalid, saying why (D52);
+    what core refuses outright (a resource it can't define, text that isn't
+    Python) is said under ``refused``, rather than failing the open.
+    *tools*: the tools it may call; by default the app's declared ones (an
+    example from ``simple_steps_core.examples`` brings its own). *types*,
+    *loaded*: its resource types and the ready-made resources it's given (the
+    app's own aren't wired yet)."""
     from simple_steps_core.engine import Kernel
-    from simple_steps_core.lang import TextError
     if not is_v2(doc):
         raise ValueError("not a core 2.0 workflow (format_version 2, steps as name and "
                          "expression): open it with kernels.open_workflow")
     k = Kernel(tools=_tools() if tools is None else list(tools), resources=list(types), loaded=loaded)
-    refused: dict[str, str] = {}
-    for r, spec in (doc.get("resources") or {}).items():
-        try:
-            if spec["source"] == "defined":           # the workflow's own: type and settings
-                k.workflow.define(r, spec["type"], **spec.get("settings", {}))
-            else:                                     # ready-made: only its saved overrides
-                k.workflow.define(r, **spec.get("overrides", {}))
-        except (TypeError, ValueError) as e:
-            refused[f'res["{r}"]'] = str(e)
-    for s in doc["steps"]:
-        try:
-            k.workflow[s["name"]] = s["expression"]
-        except TextError as e:                       # today: refused, not kept (D52 will keep it, invalid)
-            refused[s["name"]] = str(e)
     live = _Live(k, dict(doc), threading.Lock())
+    refused: dict[str, str] = {}
+    with live.lock:
+        for r, spec in (doc.get("resources") or {}).items():
+            defined = spec["source"] == "defined"       # the workflow's own, or ready-made: its overrides
+            reply = _change(live, {"type": "DefineResource", "name": r,
+                                   "resource_type": spec["type"] if defined else None,
+                                   "settings": spec.get("settings" if defined else "overrides", {})})
+            if reply["type"] == "Refused":
+                refused[f'res["{r}"]'] = _said(reply)
+        for s in doc["steps"]:
+            reply = _change(live, {"type": "AddStep", "name": s["name"], "text": s["expression"]})
+            if reply["type"] == "Refused":
+                refused[s["name"]] = _said(reply)
     with _GUARD:
         _LIVE[(session_id, key)] = live
     out = snapshot(session_id, key)
@@ -102,91 +121,94 @@ def open_workflow(session_id: str, key: str, doc: dict[str, Any],
     return out
 
 
-def _step_summary(w: Any, name: str) -> dict[str, Any]:
-    step = w[name]
-    st = step.status
-    problems = [str(p) for p in st.problems]
-    text = step.expression.text
-    runs = step.data.ledger.runs
-    current = runs.loc[runs["current"] == True, "run"].tolist() if len(runs) else []
+def _summary(step: dict[str, Any]) -> dict[str, Any]:
+    st = step["status"]
+    problems = [p["message"] for p in st["problems"]]
     return {
-        "status": str(st),
-        "stale_reason": st.why if st == "stale" else None,
-        "why": st.why,
+        "id": step["id"],
+        "status": st["word"],
+        "stale_reason": st["why"] if st["word"] == "stale" else None,
+        "why": st["why"],
         "problems": problems,
-        "warnings": [str(x) for x in st.warnings],
-        "formula": text,
+        "warnings": list(st["warnings"]),
+        "formula": step["text"],
+        "written": step["written"],
         "view_key": hashlib.sha1(json.dumps(
-            [str(st), st.why, text, problems, current], default=str).encode()).hexdigest()[:12],
+            [st["word"], st["why"], step["written"], step["text"], problems], default=str
+        ).encode()).hexdigest()[:12],
     }
 
 
 def snapshot(session_id: str, key: str) -> dict[str, Any] | None:
     """Workflow *key* as ``kernels.snapshot`` answers it: its version, its
-    document, each step's status. None if it isn't open here."""
+    document, each step's status (by name, its core id beside). None if it
+    isn't open here."""
     live = _live(session_id, key)
     if live is None:
         return None
     with live.lock:
-        w = live.kernel.workflow
-        return {"engine": "2.0", "version": w.version, "workflow": live.doc,
-                "steps": {n: _step_summary(w, n) for n in w.steps}, "groups": []}
+        snap = _ask(live, {"type": "Snapshot"})
+    return {"engine": "2.0", "contract": snap["contract"], "version": snap["version"],
+            "workflow": live.doc, "steps": {s["name"]: _summary(s) for s in snap["steps"]},
+            "groups": []}
+
+
+def _id(live: _Live, name: str) -> str | None:
+    snap = _ask(live, {"type": "Snapshot"})
+    return next((s["id"] for s in snap["steps"] if s["name"] == name), None)
 
 
 def view(session_id: str, key: str, name: str, start: int = 0,
          stop: int = 50) -> dict[str, Any] | None:
     """A page of step *name*, as ``kernels.view`` answers it: each cell with
-    its value, state and why; the step's status and columns. Read off core's
-    ``data.sheet`` and ``data.ledger`` (no cell is computed here)."""
+    its value, state and why; the step's status and columns. From core's
+    ``GetSheet`` and ``GetStatus`` (no cell is computed here)."""
     from .cell_types import cell
     live = _live(session_id, key)
     if live is None:
         return None
     with live.lock:
-        w = live.kernel.workflow
-        if name not in w.steps:
+        identity = _id(live, name)
+        if identity is None:
             return None
-        step = w[name]
-        st, data = step.status, step.data
-        sheet = data.sheet
-        types = {r["column"]: r["type"] for _, r in data.ledger.columns.iterrows()}
-        odd = {(int(r["row"]), str(r["column"])): (r["state"], r["why"])
-               for _, r in data.ledger.cells.iterrows()}
-        columns = [str(c) for c in sheet.columns]
-        cells: list[dict[str, Any]] = []
-        for position in range(start, min(stop, len(sheet))):
-            for column in columns:
-                state, why = odd.get((position, column), ("known", None))
-                value = sheet.iloc[position][column] if state == "known" else None
-                out = cell(position, column, value, preview=False)
-                out.update(state=state, type=types.get(column), id=position)
-                if why:
-                    out["error"] = str(why)
-                cells.append(out)
-        return {
-            "step": name, "state": str(st),
-            "summary": str(st) + (f": {st.why}" if st.why else ""),
-            "bindings": {}, "problems": [str(p) for p in st.problems], "plan": None,
-            "columns": [{"name": c, "type": types.get(c)} for c in columns],
-            "row_count": len(sheet), "window": _plain([start, min(stop, len(sheet))]),
-            "cells": cells, "running": False,
-        }
+        st = _ask(live, {"type": "GetStatus", "step": identity})
+        page = _ask(live, {"type": "GetSheet", "step": identity, "start": start, "stop": stop})
+    types = dict(zip(page["columns"], page["types"]))
+    cells: list[dict[str, Any]] = []
+    for offset, row in enumerate(page["rows"]):
+        position = page["start"] + offset
+        for column, got in zip(page["columns"], row):
+            odd = isinstance(got, dict) and set(got) == {"state", "why"}
+            out = cell(position, column, None if odd else got, preview=False)
+            out.update(state=got["state"] if odd else "known", type=types.get(column), id=position)
+            if odd and got["why"]:
+                out["error"] = got["why"]
+            cells.append(out)
+    problems = [p["message"] for p in st["problems"]]
+    return {
+        "step": name, "state": st["word"],
+        "summary": st["word"] + (f": {st['why']}" if st["why"] else ""),
+        "bindings": {}, "problems": problems, "plan": None,
+        "columns": [{"name": c, "type": types.get(c)} for c in page["columns"]],
+        "row_count": page["row_count"], "window": [page["start"], page["stop"]],
+        "cells": cells, "running": False,
+    }
 
 
 # ── run ─────────────────────────────────────────────────────────────────────
 
 def run(session_id: str, key: str, name: str | None = None) -> dict[str, Any] | None:
-    """Run step *name* (what it reads first), or the whole workflow; then the
-    snapshot. Carries on past a failed step, as core does (D50)."""
+    """Run step *name* (what it reads first), or the whole workflow, with
+    core's ``Run`` (synchronous in a1, D70); then the snapshot. Carries on
+    past a failed step, as core does (D50)."""
     live = _live(session_id, key)
     if live is None:
         return None
     with live.lock:
-        w = live.kernel.workflow
-        if name is None:
-            w.run()
-        else:
-            w[name].run()
+        target = None if name is None else _id(live, name)
+        if name is not None and target is None:
+            return None
+        _ask(live, {"type": "Run", "target": target})
     return snapshot(session_id, key)
 
 
