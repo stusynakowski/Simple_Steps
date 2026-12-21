@@ -64,19 +64,30 @@ def _live(session_id: str, key: str) -> _Live | None:
 # ── open, read ──────────────────────────────────────────────────────────────
 
 def open_workflow(session_id: str, key: str, doc: dict[str, Any],
-                  tools: list | tuple | None = None) -> dict[str, Any]:
-    """Open *doc* (core 2.0's format) as workflow *key*: a new kernel, each
-    step assigned in order, nothing run. A step core refuses is kept out and
-    said under ``refused``, with core's reason, rather than failing the open.
-    *tools*: the tools it may call; by default the app's declared ones (an
-    example from ``simple_steps_core.examples`` brings its own)."""
+                  tools: list | tuple | None = None, types: list | tuple = (),
+                  loaded: dict | None = None) -> dict[str, Any]:
+    """Open *doc* (core 2.0's format) as workflow *key*: a new kernel, its
+    resources defined, each step assigned in order, nothing run. A step core
+    refuses is kept out and said under ``refused``, with core's reason,
+    rather than failing the open. *tools*: the tools it may call; by default
+    the app's declared ones (an example from ``simple_steps_core.examples``
+    brings its own). *types*, *loaded*: its resource types and the
+    ready-made resources it's given (the app's own aren't wired yet)."""
     from simple_steps_core.engine import Kernel
     from simple_steps_core.lang import TextError
     if not is_v2(doc):
         raise ValueError("not a core 2.0 workflow (format_version 2, steps as name and "
                          "expression): open it with kernels.open_workflow")
-    k = Kernel(tools=_tools() if tools is None else list(tools))
+    k = Kernel(tools=_tools() if tools is None else list(tools), resources=list(types), loaded=loaded)
     refused: dict[str, str] = {}
+    for r, spec in (doc.get("resources") or {}).items():
+        try:
+            if spec["source"] == "defined":           # the workflow's own: type and settings
+                k.workflow.define(r, spec["type"], **spec.get("settings", {}))
+            else:                                     # ready-made: only its saved overrides
+                k.workflow.define(r, **spec.get("overrides", {}))
+        except (TypeError, ValueError) as e:
+            refused[f'res["{r}"]'] = str(e)
     for s in doc["steps"]:
         try:
             k.workflow[s["name"]] = s["expression"]
