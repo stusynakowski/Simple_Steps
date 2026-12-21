@@ -8,9 +8,10 @@ the JSON the frontend already reads (``kernels.snapshot``, ``kernels.view``).
 It decides nothing itself: whether an expression is valid, a step's status,
 a cell's state are all core's.
 
-**Which workflows come here:** a workflow saved in core 2.0's format
-(``format_version: 2``, steps as ``{name, expression}`` in 2.0's syntax). A
-workflow in the app's own format stays on 1.x (``kernels.py``), unchanged.
+**Which workflows come here:** a workflow file that says it's written in
+core 2.0's syntax, ``"core": "2.0"`` (core's D71). Every other file, the
+app's own (``format_version: 2`` too, in 1.x's syntax), stays on 1.x
+(``kernels.py``), unchanged.
 Nothing is translated between the two (owner, 2026-12-15).
 
 **How it asks core:** only with core's messages, ``k.handle`` (core's
@@ -31,9 +32,16 @@ from typing import Any
 FORMAT = 2
 
 
+#: what a workflow file written in core 2.0's syntax carries (core's D71)
+CORE = "2.0"
+
+
 def is_v2(doc: dict[str, Any] | None) -> bool:
-    """Whether *doc* is a workflow in core 2.0's format, so it opens here."""
-    return bool(doc) and doc.get("format_version") == FORMAT and all(
+    """Whether *doc* is a workflow written in core 2.0's syntax, so it opens
+    here: it says so, ``"core": "2.0"`` (D71). The app's own files are
+    ``format_version`` 2 with ``{name, expression}`` steps too, in 1.x's
+    syntax: the shape alone can't tell them apart."""
+    return bool(doc) and doc.get("core") == CORE and doc.get("format_version") == FORMAT and all(
         "expression" in s for s in doc.get("steps", []))
 
 
