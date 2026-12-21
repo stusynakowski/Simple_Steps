@@ -1,0 +1,76 @@
+"""
+A workflow in core 2.0's syntax through the routes the frontend already
+calls (dev_plan/142; core's D69, D71): ``/api/workflow/sync`` and ``/api/run``
+with ``core: "2.0"`` go to core 2.0 through the adapter, and answer in the
+shape the frontend reads; the run's ref reads back through ``/api/data``.
+Without ``core``, every call is 1.x's, as before.
+
+Core's table-tools (its 2.0 syntax), with the app's own basic tools.
+"""
+from __future__ import annotations
+
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+examples = pytest.importorskip("simple_steps_core.examples")
+
+from SIMPLE_STEPS.main import app  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "SIMPLE_STEPS" / "examples" / "basic"))
+import basic_tools  # noqa: E402, F401  (declares the app's basic tools)
+
+
+def _steps(doc):
+    return [{"id": s["name"], "name": s["name"], "formula": "=" + s["expression"]} for s in doc["steps"]]
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def test_sync_in_core_2_answers_every_step_s_state(client):
+    key = f"tt-{uuid.uuid4().hex[:6]}"
+    steps = _steps(examples.saved("table-tools"))
+    r = client.post("/api/workflow/sync", json={"workflow_key": key, "workflow_steps": steps,
+                                                "core": "2.0"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["engine"] == "2.0" and list(body["steps"]) == [s["name"] for s in steps]
+    assert {v["status"] for v in body["steps"].values()} <= {"staged", "completed"}
+
+
+def test_run_in_core_2_answers_a_ref_the_data_route_reads(client):
+    key = f"tt-{uuid.uuid4().hex[:6]}"
+    steps = _steps(examples.saved("table-tools"))
+    r = client.post("/api/run", json={"step_id": "checked", "workflow_key": key,
+                                      "workflow_steps": steps, "core": "2.0"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "success" and body["metrics"]["engine"] == "2.0"
+    assert body["metrics"]["columns"] == ["checked"] and body["metrics"]["rows"] == 6
+    assert body["metrics"]["also_ran"] == ["numbers"]
+    data = client.get(f"/api/data/{body['output_ref_id']}")
+    assert data.status_code == 200, data.text
+    assert [c["value"] for c in data.json() if c["column_id"] == "checked"] == [1, 2, -1, 4, 5, -1]
+
+
+def test_a_step_core_can_t_run_is_a_400_saying_why(client):
+    key = f"tt-{uuid.uuid4().hex[:6]}"
+    steps = _steps(examples.saved("table-tools"))
+    steps.append({"id": "typo", "name": "typo", "formula": '=to_uper[mod.map()](wf["numbers"])'})
+    r = client.post("/api/run", json={"step_id": "typo", "workflow_key": key,
+                                      "workflow_steps": steps, "core": "2.0"})
+    assert r.status_code == 400 and "no tool 'to_uper'" in r.json()["detail"]
+
+
+def test_without_core_a_sync_is_1_x_s_as_before(client):
+    key = f"ws-{uuid.uuid4().hex[:6]}"
+    r = client.post("/api/workflow/sync", json={"workflow_key": key, "workflow_steps": [
+        {"id": "a", "name": "numbers", "formula": "=make_range[mod.source()](n=3)"}]})
+    assert r.status_code == 200, r.text
+    assert "engine" not in r.json()
