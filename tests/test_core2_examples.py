@@ -57,11 +57,14 @@ def test_the_adapter_gives_what_core_gives(name):
     if examples.missing(name):
         pytest.skip(f"{name} needs {', '.join(examples.missing(name))}")
     session = "test-core2-examples"
-    opened = core2.open_workflow(session, name, examples.saved(name), tools=examples.get(name).tools)
+    example = examples.get(name)
+    opened = core2.open_workflow(session, name, examples.saved(name), tools=example.tools,
+                                 types=example.types,
+                                 loaded=example.loaded() if example.loaded else None)
     try:
         assert not opened.get("refused"), opened.get("refused")
         assert opened["engine"] == "2.0"
-        assert set(opened["steps"]) == set(examples.get(name).expected)
+        assert set(opened["steps"]) == set(example.expected)
         core2.run(session, name)
         assert examples.compare(name, read_back(session, name)) == KNOWN.get(name, [])
     finally:
