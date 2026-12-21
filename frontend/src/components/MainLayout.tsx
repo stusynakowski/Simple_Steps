@@ -1214,7 +1214,6 @@ export default function MainLayout() {
         activeView={activeActivityView}
         onViewChange={handleViewChange}
         sidebarOpen={leftPaneVisible}
-        onToggleSidebar={() => setLeftPaneVisible((v) => !v)}
       />
 
       {/* ── Three-pane shell: left sidebar | content | right chat ───────── */}
@@ -1247,7 +1246,7 @@ export default function MainLayout() {
                 onEditFiles={handleOpenFileEditor}
               />
               {/* On hover, at the middle of the sidebar's edge: hide it. The
-                  activity bar's chevron brings it back (owner, 2026-11-25). */}
+                  activity bar's icons bring it back. */}
               <button
                 type="button"
                 className="pane-collapse-toggle pane-collapse-toggle--left"

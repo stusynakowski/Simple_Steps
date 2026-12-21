@@ -268,16 +268,15 @@ export default function ExecutionLog({
     >
       <div className="execution-log-header-left">
         {!isFloating && (
-          // ⌃ minimizes the console (rolls it up into its title bar), ⌄
-          // expands it — the same pair, in the same column, as the steps
-          // footer's.
+          // The bar moves the way its arrow points: ⌃ expands the console,
+          // ⌄ minimizes it into its title bar — as the steps footer's pair.
           <BarChevrons
-            upLabel="Minimize console"
-            downLabel="Expand console"
-            onUp={() => { if (!isCollapsed) onToggleCollapse?.(); }}
-            onDown={() => { if (isCollapsed) onToggleCollapse?.(); }}
-            upDisabled={isCollapsed}
-            downDisabled={!isCollapsed}
+            upLabel="Expand console"
+            downLabel="Minimize console"
+            onUp={() => { if (isCollapsed) onToggleCollapse?.(); }}
+            onDown={() => { if (!isCollapsed) onToggleCollapse?.(); }}
+            upDisabled={!isCollapsed}
+            downDisabled={isCollapsed}
           />
         )}
         <div className="panel-tabs" onMouseDown={(e) => e.stopPropagation()}>

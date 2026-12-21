@@ -1,6 +1,5 @@
 import React from 'react';
 import Icon from './Icon';
-import SymbolIcon from './SymbolIcon';
 import './ActivityBar.css';
 
 export type ActivityView = 'explorer' | 'environment' | 'docs' | 'settings' | null;
@@ -8,9 +7,8 @@ export type ActivityView = 'explorer' | 'environment' | 'docs' | 'settings' | nu
 interface ActivityBarProps {
   activeView: ActivityView;
   onViewChange: (view: ActivityView) => void;
-  /** Whether the sidebar is open; its chevron, at the very top, folds or opens it. */
+  /** Whether the sidebar is open; folded, no icon is lit. */
   sidebarOpen?: boolean;
-  onToggleSidebar?: () => void;
 }
 
 // Map activity view → codicon name. Centralised so adding a new panel
@@ -43,26 +41,12 @@ const ActivityItem: React.FC<ItemProps> = ({ view, active, label, onClick }) => 
   </div>
 );
 
-const ActivityBar: React.FC<ActivityBarProps> = ({ activeView, onViewChange, sidebarOpen = true, onToggleSidebar }) => {
+const ActivityBar: React.FC<ActivityBarProps> = ({ activeView, onViewChange, sidebarOpen = true }) => {
   // Folded, no panel is lit: any icon opens the sidebar to it.
   const lit = sidebarOpen ? activeView : null;
   return (
     <div className={`activity-bar${sidebarOpen ? '' : ' folded'}`}>
       <div className="activity-bar-top">
-        {/* The sidebar's fold, at the very top, as the resources' rail has
-            (owner, 2026-11-25). */}
-        {onToggleSidebar && (
-          <button
-            type="button"
-            className="activity-chevron"
-            onClick={onToggleSidebar}
-            aria-expanded={sidebarOpen}
-            title={sidebarOpen ? 'Hide the sidebar' : 'Show the sidebar'}
-            aria-label={sidebarOpen ? 'Hide the sidebar' : 'Show the sidebar'}
-          >
-            <SymbolIcon name={sidebarOpen ? 'chevron_left' : 'chevron_right'} size={18} />
-          </button>
-        )}
         <ActivityItem view="explorer" active={lit === 'explorer'} label="Explorer" onClick={onViewChange} />
         <ActivityItem view="environment" active={lit === 'environment'} label="Environment — tools & resources" onClick={onViewChange} />
         <ActivityItem view="docs" active={lit === 'docs'}     label="User Docs" onClick={onViewChange} />

@@ -297,9 +297,6 @@ export default function ResourceColumn(props: ResourceColumnProps) {
           {attention && <span className="rc-attention" title="A resource needs attention" />}
           {!floating && (
             <span className="rc-head-controls" onClick={(e) => e.stopPropagation()}>
-              <button type="button" className="rc-btn-icon" title="Minimize: fold to the bar" onClick={toggleSide}>
-                <SymbolIcon name="minimize" size={13} />
-              </button>
               <button
                 type="button"
                 className={`rc-btn-icon${widened ? ' on' : ''}`}

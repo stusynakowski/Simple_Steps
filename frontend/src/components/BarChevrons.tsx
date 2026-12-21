@@ -15,8 +15,8 @@ interface BarChevronsProps {
 
 /**
  * The ⌃/⌄ pair at the left edge of the steps footer and of the console's title
- * bar. Steps: ⌃ collapses, ⌄ expands/maximizes. Console: ⌃ minimizes, ⌄
- * expands. Both bars use this one component, so the pairs line up in one
+ * bar. Steps: ⌃ collapses, ⌄ expands/maximizes. Console: ⌃ expands, ⌄
+ * minimizes (each bar moves the way its arrow points). Both bars use this one component, so the pairs line up in one
  * column and look alike.
  */
 export default function BarChevrons({
