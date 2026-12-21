@@ -220,6 +220,134 @@ def run(session_id: str, key: str, name: str | None = None) -> dict[str, Any] | 
     return snapshot(session_id, key)
 
 
+# ── the UI's calls: sync and run (the frontend unchanged but for "core") ────
+
+def _text(formula: str | None) -> str:
+    """A step's expression from the frontend's formula (``=…``)."""
+    text = (formula or "").strip()
+    return text[1:].lstrip() if text.startswith("=") else text
+
+
+def _doc_of(key: str, steps: list[dict[str, Any]], resources: dict | None) -> dict[str, Any]:
+    return {"format_version": FORMAT, "core": CORE, "id": key, "name": key,
+            "resources": dict(resources or {}),
+            "steps": [{"name": str(s["name"]), "expression": _text(s.get("formula"))} for s in steps]}
+
+
+def _frame(live: _Live, identity: str) -> Any:
+    """Step *identity*'s whole sheet, as a table for the app's result store,
+    read with ``GetSheet`` (a cell that isn't known is empty; a rich value
+    arrives described by its kind, until M11)."""
+    import pandas as pd
+    first = _ask(live, {"type": "GetSheet", "step": identity, "start": 0, "stop": 0})
+    page = _ask(live, {"type": "GetSheet", "step": identity, "start": 0, "stop": first["row_count"]})
+    rows = [[None if isinstance(v, dict) and set(v) == {"state", "why"} else v for v in row]
+            for row in page["rows"]]
+    return pd.DataFrame(rows, columns=page["columns"])
+
+
+def _store_outputs(live: _Live, names: list[str], store: Any) -> dict[str, str]:
+    snap = _ask(live, {"type": "Snapshot"})
+    by_name = {s["name"]: s for s in snap["steps"]}
+    out: dict[str, str] = {}
+    for name in names:
+        step = by_name.get(name)
+        if store is not None and step is not None and step["status"]["word"] in ("completed", "stale", "failed"):
+            out[name] = store(_frame(live, step["id"]))
+    return out
+
+
+def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict | None = None,
+         store: Any = None, **opening: Any) -> dict[str, Any]:
+    """The frontend's ``/api/workflow/sync`` for a 2.0 workflow: its steps
+    (``{name, formula, ref?}``, in order) made core's, with core's messages,
+    nothing run: a step gone removed, a new one added, a changed one set,
+    then the order. Answers as ``kernels.sync_only``: every step's state, refs
+    for outputs the UI has none for, and what core refused, by step.
+    *opening*: ``open_workflow``'s tools, types, loaded, the first time."""
+    live = _live(session_id, key)
+    if live is None:
+        open_workflow(session_id, key, _doc_of(key, steps, resources), **opening)
+        live = _live(session_id, key)
+        refused: dict[str, str] = {}
+    else:
+        refused = {}
+        with live.lock:
+            want = [(str(s["name"]), _text(s.get("formula"))) for s in steps]
+            names = {n for n, _ in want}
+            snap = _ask(live, {"type": "Snapshot"})
+            for step in reversed(snap["steps"]):              # gone: removed, readers invalid (D52)
+                if step["name"] not in names:
+                    reply = _change(live, {"type": "RemoveStep", "step": step["id"], "force": True})
+                    if reply["type"] == "Refused":
+                        refused[step["name"]] = _said(reply)
+            have = {s["name"]: s for s in _ask(live, {"type": "Snapshot"})["steps"]}
+            for at, (name, text) in enumerate(want):
+                if name not in have:
+                    reply = _change(live, {"type": "AddStep", "name": name, "text": text,
+                                           "at": min(at, len(have))})
+                    have[name] = {"written": text}
+                elif have[name]["written"] != text:
+                    reply = _change(live, {"type": "SetExpression", "step": have[name]["id"], "text": text})
+                else:
+                    continue
+                if reply["type"] == "Refused":
+                    refused[name] = _said(reply)
+            for at, (name, _) in enumerate(want):             # the order the UI shows
+                order = [s["name"] for s in _ask(live, {"type": "Snapshot"})["steps"]]
+                if name in order and order.index(name) != at:
+                    reply = _change(live, {"type": "MoveStep", "step": _id(live, name), "at": at})
+                    if reply["type"] == "Refused":
+                        refused[name] = _said(reply)
+    with live.lock:
+        unseen = [str(s["name"]) for s in steps if not s.get("ref")]
+        outputs = _store_outputs(live, unseen, store)
+    snap = snapshot(session_id, key)
+    return {"steps": snap["steps"], "outputs": outputs, "groups": [], "refused": refused,
+            "engine": "2.0"}
+
+
+def run_step(session_id: str, key: str, name: str, steps: list[dict[str, Any]],
+             resources: dict | None = None, store: Any = None, **opening: Any) -> tuple[str, dict[str, Any]]:
+    """The frontend's ``/api/run`` for a 2.0 workflow: its steps synced, step
+    *name* run with ``Run`` (what it reads first; synchronous, D70), each step
+    that ran stored as a ref. Answers as ``kernels`` does: the step's ref and
+    its metrics (rows, columns, failed cells and why, the steps' states, the
+    other outputs). A step that can't run raises ValueError, saying why."""
+    sync(session_id, key, steps, resources, store=None, **opening)
+    live = _live(session_id, key)
+    with live.lock:
+        before = {s["name"]: s["status"] for s in _ask(live, {"type": "Snapshot"})["steps"]}
+        identity = _id(live, name)
+        if identity is None:
+            raise ValueError(f"no step {name!r} in workflow {key!r}")
+        done = _ask(live, {"type": "Run", "target": identity})
+        after = {s["name"]: s["status"] for s in _ask(live, {"type": "Snapshot"})["steps"]}
+        status = done["status"]
+        if status["word"] == "invalid":
+            raise ValueError("; ".join(p["message"] for p in status["problems"]) or f"{name!r} can't run")
+        ran = [n for n in after if n == name or after[n] != before.get(n)]
+        outputs = _store_outputs(live, ran, store)
+        page = _ask(live, {"type": "GetSheet", "step": identity, "start": 0,
+                           "stop": _ask(live, {"type": "GetSheet", "step": identity, "start": 0,
+                                               "stop": 0})["row_count"]})
+    errors = [{"unit": page["start"] + r, "error": v["why"]}
+              for r, row in enumerate(page["rows"]) for v in row
+              if isinstance(v, dict) and set(v) == {"state", "why"} and v["state"] == "failed"]
+    metrics: dict[str, Any] = {
+        "engine": "2.0", "rows": page["row_count"], "columns": list(page["columns"]),
+        "units": page["row_count"], "failed": len(errors), "errors": errors,
+        "warnings": list(status["warnings"]),
+        "steps": snapshot(session_id, key)["steps"], "groups": [],
+    }
+    others = {n: r for n, r in outputs.items() if n != name}
+    if others:
+        metrics["also_ran"], metrics["outputs"] = list(others), others
+    if name not in outputs:
+        raise ValueError(f"{name!r} is {status['word']}: {status['why'] or 'no output'}")
+    return outputs[name], metrics
+
+
 def close(session_id: str, key: str) -> None:
     """Forget workflow *key*'s kernel here."""
     with _GUARD:

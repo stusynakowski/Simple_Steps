@@ -238,6 +238,10 @@ class StepRunRequest(BaseModel):
     group: Optional[str] = None
     # Run again even when current: a retry or a recompute (dev_plan/140).
     force: bool = False
+    # The syntax the workflow's file is written in: "2.0" (core's D71, the
+    # file's own "core" field) runs it in core 2.0 through core2.py; None,
+    # every file today, in 1.x.
+    core: Optional[str] = None
 
 
 class WorkflowSyncRequest(BaseModel):
@@ -246,6 +250,9 @@ class WorkflowSyncRequest(BaseModel):
     workflow_steps: List[Dict[str, Any]]
     resources: Optional[Dict[str, Any]] = None
     workflow_groups: Optional[List[Dict[str, Any]]] = None
+    # "2.0" (the file's "core" field, core's D71): synced in core 2.0 through
+    # core2.py; None, every file today, in 1.x.
+    core: Optional[str] = None
 
 class StepRunResponse(BaseModel):
     status: Literal['success', 'failed']

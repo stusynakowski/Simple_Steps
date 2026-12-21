@@ -567,6 +567,8 @@ async def execute_step(
     bucket; references created in another session cannot be read here.
     """
     import asyncio as _asyncio
+    if payload.core == "2.0":                       # a file in core 2.0's syntax (D71): core2.py
+        return await _run_core2(payload, session_id)
     try:
         # Run the (synchronous) engine in a thread so it doesn't block the
         # event loop — this allows SSE progress streams to flow concurrently.
@@ -611,6 +613,31 @@ async def execute_step(
             }
         )
 
+async def _run_core2(payload: StepRunRequest, session_id: str):
+    """``/api/run`` for a workflow in core 2.0's syntax: run in core 2.0
+    through the adapter (core2.run_step, core's messages), answered in the
+    same shape. Groups and force wait for core 2.0's sections and re-runs."""
+    import asyncio as _asyncio
+
+    from . import core2
+    from .engine import _normalize_session_id, save_dataframe
+    if payload.group is not None or not payload.workflow_key or payload.step_id is None:
+        return JSONResponse(status_code=400, content={
+            "detail": "core 2.0 runs a step of a workflow: step_id and workflow_key, no group yet",
+            "error_type": "Core2", "step_id": payload.step_id})
+    steps = payload.workflow_steps or []
+    name = next((str(s.get("name")) for s in steps if s.get("id") == payload.step_id), payload.step_id)
+    try:
+        loop = _asyncio.get_event_loop()
+        ref, metrics = await loop.run_in_executor(None, lambda: core2.run_step(
+            _normalize_session_id(session_id), payload.workflow_key, name, steps, payload.resources,
+            store=lambda frame: save_dataframe(frame, session_id=session_id)))
+        return StepRunResponse(status="success", output_ref_id=ref, metrics=metrics)
+    except ValueError as e:                          # core said why it can't run
+        return JSONResponse(status_code=400, content={
+            "detail": str(e), "error_type": "Core2", "step_id": payload.step_id})
+
+
 @app.post("/api/run/cancel")
 def cancel_run(payload: dict = Body(...), session_id: str = Depends(get_session_id)):
     """Stop the workflow's run in progress (``{"workflow_key": …}``). The run's
@@ -636,6 +663,14 @@ def sync_workflow(
     """
     from . import kernels
     from .engine import _normalize_session_id, save_dataframe
+    if payload.core == "2.0":                       # a file in core 2.0's syntax (D71): core2.py
+        from . import core2
+        try:
+            return core2.sync(_normalize_session_id(session_id), payload.workflow_key,
+                              payload.workflow_steps, payload.resources,
+                              store=lambda frame: save_dataframe(frame, session_id=session_id))
+        except Exception as e:
+            return JSONResponse(status_code=400, content={"detail": str(e)})
     try:
         return kernels.sync_only(
             _normalize_session_id(session_id), payload.workflow_key, payload.workflow_steps,
