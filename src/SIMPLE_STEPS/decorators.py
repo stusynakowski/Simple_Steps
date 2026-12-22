@@ -4,7 +4,7 @@ decorators.py — ``@simple_step_tool``: a function, as a core tool.
 A tool is core's ``Tool`` (``simple_steps_core.tool``): written the same way in
 Python as in a saved formula, with nothing in between::
 
-    from basic.basic_tools import scale
+    from my_tools import scale
     k["scored"] = scale[mod.map(name="score")](wf["readings"])   # a core step
     k["auto"] = scale(wf["readings"])                            # verb inferred
     scale(3)                                                      # a plain call

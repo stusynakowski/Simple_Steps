@@ -149,6 +149,6 @@ And one to avoid: a second step written without a name,
 `scale[mod.map()](wf["a"], wf["b"])`, is passed whole to the tool's next
 input. To line up two steps' rows, use a combine.
 
-More: [`examples/README.md`](../../../src/SIMPLE_STEPS/examples/README.md#the-formula-syntax-in-one-screen)
-and the tour of every verb in
-[`examples/basic/basic_pipeline.py`](../../../src/SIMPLE_STEPS/examples/basic/basic_pipeline.py).
+More: the shipped examples ([`examples/README.md`](../../../src/SIMPLE_STEPS/examples/README.md)),
+whose `all-orchestrations` workflow tours every verb, written in core 2.0's
+syntax (core's `docs/reference.md` is the guide to it).

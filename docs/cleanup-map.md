@@ -413,3 +413,30 @@ Neither is cleanup, both are small:
 2. **`test_tabular_selection.py::test_select_cell`** — fails with `KeyError: 0`
    in pandas. A genuine defect in cell selection, unrelated to fixtures, and
    the only real test failure in the repo.
+
+## The examples become core's (2026-12-22)
+
+Owner: "the same workflows we have in core should be the same in this
+application but just testing the UI works as expected and returns the same
+results"; replace confirmed, CLEANUP phase, the test changes below confirmed.
+
+**Removed** (~3,000 lines): each sub-example's tools module (`basic_tools`,
+`llm_tools`, `resource_tools`, `chart_tools`, `image_tools`, `bad_tools`,
+`bad_cases`), its Python twin (`*_pipeline.py`), its `runme.py`, its 1.x
+workflow files and `__init__.py`; `image_processing/sample_images/` (core
+ships them); `main_pipeline.py` and the main 1.x `all-examples`;
+`examples/core_examples/` (the main `app.py` is now the same thing);
+`tests/fixtures/switch_sweep.py`.
+
+**Replaced by**: `SIMPLE_STEPS/example_apps.py` (`core_app`, `check`, and
+`EXTRAS` for the three workflows core doesn't hold yet, 016 A6); each
+folder's `app.py` is one `core_app(...)` call; `examples/runme.py` checks
+every workflow through the UI's routes against core's record.
+
+**Tests**: `test_examples.py` ported (runs the new `runme.py`);
+`test_formula_switching.py` TEST-FORM-06 and -07 retired (the 1.x editor over
+the 1.x copies; core sweeps 2.0 itself); `test_core2_routes.py` takes core's
+tools; `test_core2_examples.py` drops its count of 1.x files.
+
+**Kept**: `agent_demo/` (1.x until the agent moves onto 2.0, owner) and
+`example_check.py` (it and `scripts/ui_status` use it).

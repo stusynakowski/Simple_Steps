@@ -1,25 +1,19 @@
 """
-app.py — the bad examples as a Simple Steps application.
+app.py — Bad examples: mistakes and their fixes.
 
-    simple-steps run examples/bad_examples/app.py
-    python examples/bad_examples/app.py
+    simple-steps run examples/bad_examples/app.py   # serve it, open the UI
+    python examples/bad_examples/app.py             # the same, via app.serve()
 
-Open ``mistakes`` to see each mistake refused or warned about — run its steps
-one at a time, since Run All stops at the first refused step — and
-``corrected`` for each one fixed. ``runme.py`` checks both.
+Its workflows, tools and resources are core's (``simple_steps_core.examples``),
+imported, not copied (``SIMPLE_STEPS.example_apps``). Open a workflow from the
+file explorer and press Run Workflow; ``examples/runme.py`` checks that the UI
+gives what core says each step should.
 """
 
-from pathlib import Path
+from SIMPLE_STEPS.example_apps import core_app
 
-from SIMPLE_STEPS import App
-
-import bad_tools
-
-app = App(
-    tools=[bad_tools],
-    workspace=str(Path(__file__).resolve().parent / "workspace"),
-    title="Bad examples: mistakes and their fixes",
-)
+app = core_app(['corrected', 'mistakes'], project="bad_examples",
+               title="Bad examples: mistakes and their fixes")
 
 if __name__ == "__main__":
     app.serve()

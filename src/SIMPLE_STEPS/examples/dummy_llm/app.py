@@ -1,26 +1,19 @@
 """
-app.py — the dummy LLM example as a Simple Steps application.
+app.py — Dummy LLM: resources.
 
-    simple-steps run examples/dummy_llm/app.py
-    python examples/dummy_llm/app.py
+    simple-steps run examples/dummy_llm/app.py   # serve it, open the UI
+    python examples/dummy_llm/app.py             # the same, via app.serve()
 
-Its workflows are in ``workspace/projects/dummy_llm/``. ``runme.py`` runs
-them headlessly and checks them.
+Its workflows, tools and resources are core's (``simple_steps_core.examples``),
+imported, not copied (``SIMPLE_STEPS.example_apps``). Open a workflow from the
+file explorer and press Run Workflow; ``examples/runme.py`` checks that the UI
+gives what core says each step should.
 """
 
-from pathlib import Path
+from SIMPLE_STEPS.example_apps import core_app
 
-from SIMPLE_STEPS import App
-
-import llm_tools
-
-app = App(
-    tools=[llm_tools],
-    resources=llm_tools.TYPES,
-    loaded=llm_tools.ready_made(),
-    workspace=str(Path(__file__).resolve().parent / "workspace"),
-    title="Dummy LLM: resources",
-)
+app = core_app(['resources', 'local-llm'], project="dummy_llm",
+               title="Dummy LLM: resources")
 
 if __name__ == "__main__":
     app.serve()

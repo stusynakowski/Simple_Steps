@@ -311,7 +311,8 @@ a folder of images declared as `image_directory`, read with
 
 ## Where next
 
-- [`examples/basic/basic_tools.py`](../../../src/SIMPLE_STEPS/examples/basic/basic_tools.py)
-  — the file to copy: a tool for every verb, plus table and diagnostic tools.
+- [`examples/basic/`](../../../src/SIMPLE_STEPS/examples/basic/README.md)
+  — a tool for every verb, plus table and diagnostic tools: core's
+  `simple_steps_core/examples/basic/tools.py`, the file to copy.
 - [`examples/bad_examples/`](../../../src/SIMPLE_STEPS/examples/bad_examples/README.md)
   — common mistakes and the messages they produce.

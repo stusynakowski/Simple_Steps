@@ -6,7 +6,7 @@ imported and used in core's step syntax directly — the same formula in
 Python as in a saved workflow:
 
 ```python
-from basic.basic_tools import scale
+from my_tools import scale
 wf["scored"] = scale[mod.map(name="score")](wf["readings"])
 ```
 

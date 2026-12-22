@@ -1,80 +1,19 @@
 # Dummy LLM — resources
 
-A *resource* is an object steps use that isn't data: a database connection, a
-language model. Here they're deterministic dummies — a `FakeDB` (city →
-region) and `FakeLLM` / `TinyLLM` models that answer `[model] PROMPT` — so
-every answer can be checked exactly. A real local model is optional.
+A *resource* is an object steps use that isn't data: a database connection, a model. Every resource here is a deterministic dummy, so every answer is exact; `local-llm` uses a real model, served by Ollama.
 
 ```bash
-simple-steps run examples/dummy_llm/app.py
-python examples/dummy_llm/runme.py
+simple-steps run examples/dummy_llm/app.py   # serve it; open a workflow and press Run Workflow
+python examples/runme.py                    # check every example through the UI's routes
 ```
 
-| file | what it is |
+| workflow | what it shows |
 |---|---|
-| [`llm_tools.py`](llm_tools.py) | the resource types, the tools that use them, `OllamaLLM` (a real model served by Ollama), and what an app offers: `TYPES` and the ready-made `house_llm` / `local_llm` |
-| [`llm_pipeline.py`](llm_pipeline.py) | the `resources` workflow in Python, and the objects it runs with |
+| `resources` | resources given to tools as arguments, tools bound to named instances, a ready-made resource (`house_llm`) with a saved override |
+| `local-llm` | a real model: the ready-made `res["local_llm"]`, offered only when Ollama runs with the model (`ollama pull llama3.2:3b`, or set `OLLAMA_MODEL`) |
 
-## Three marks
-
-- `@simple_step_resource` on a class declares a resource **type**, built from
-  literal settings.
-- `@simple_step_tool` on one of its methods makes it a **bound tool**:
-  `res["db"].lookup[mod.map()](wf["keys"])`. Unmarked methods
-  (`FakeDB.reset`) are never tools.
-- `@simple_step_tool` on a function with a resource-typed parameter makes an
-  **unbound tool**: `enrich(city, db: FakeDB)`, written
-  `enrich[mod.map()](wf["readings"], db=res["db"])`.
-
-## The `resources` workflow
-
-The saved file declares which instances exist, and steps name them with
-`res["…"]`. It never holds an object; the app builds each one the first time
-a step uses it, once per session.
-
-```jsonc
-"resources": {"db":   {"source": "defined", "type": "FakeDB"},
-              "llm":  {"source": "defined", "type": "FakeLLM", "settings": {"model": "fake-1"}},
-              "tiny": {"source": "defined", "type": "TinyLLM", "settings": {"model": "tiny-1"}},
-              "house_llm": {"source": "loaded", "type": "FakeLLM",
-                            "as_loaded": {"model": "house-1"}, "overrides": {"model": "house-2"}}}
-```
-
-| step | formula | gives |
-|---|---|---|
-| `regions` | `enrich[mod.map()](wf["readings"], db=res["db"])` | `west`, `east`, … |
-| `summaries` | `summarize[mod.map()](wf["notes"], llm=res["llm"])` | `[fake-1] A`, `[fake-1] B` |
-| `tiny_summaries` | `summarize[mod.map()](wf["notes"], res["tiny"])` | by position, matched by type: a `TinyLLM` fits `llm: LLM` |
-| `regions_bound` | `res["db"].lookup[mod.map()](wf["keys"])` | a bound tool |
-| `hello` | `res["llm"].complete[mod.source()](prompt="hi")` | `[fake-1] HI` |
-| `inferred` | `res["db"].lookup(wf["keys"])` | the verb inferred: map |
-| `house_summaries` | `summarize[mod.map()](wf["notes"], llm=res["house_llm"])` | `[house-2] A` — the saved override wins |
-
-**Ready-made resources** come from the deployment, not the workflow:
-`App(loaded={"house_llm": Loaded(FakeLLM, model="house-1")})`, with
-`env("NAME")` for credentials. A workflow that changes a setting saves only
-the change, so the deployment's settings apply underneath. In the UI, the
-toolbar's **Resources** menu lists them under *From the deployment*.
-
-## A real local model (optional)
-
-`OllamaLLM` calls a model served by [Ollama](https://ollama.com) on this
-machine, with the standard library only. The app offers it as
-`res["local_llm"]` **only when it can be loaded**; otherwise it starts as
-usual and prints why:
-
-```
-ⓘ  local_llm not loaded: Ollama isn't answering at http://localhost:11434 (…)
-```
-
-A small model is enough — `llama3.2:3b` (about 2 GB):
-
-```bash
-ollama pull llama3.2:3b
-python examples/dummy_llm/runme.py      # now runs local-llm too
-```
-
-Use another with `OLLAMA_MODEL=…` or `OLLAMA_HOST=…`. `OllamaLLM` is an
-`LLM`, so it fits any tool that takes one. The `local-llm` workflow has no
-Python twin — a real model's words can't be predicted — so `runme.py` checks
-only that each answer is non-empty text, and skips it without Ollama.
+The workflows, tools and resources are core's, imported, not copied: their
+source, with each tool's docstring, is `simple_steps_core/examples/dummy_llm/` in simple-steps-core
+(`pip show simple-steps-core` says where it's installed). The app writes the
+workflows to `~/.simple-steps/examples/dummy_llm/` when it starts, in core
+2.0's syntax.

@@ -2,48 +2,50 @@
 
 The examples in `src/SIMPLE_STEPS/examples/` ship in the wheel
 (`simple-steps --load-examples`) and are the first thing a new user runs.
-They prove, by running, that a saved workflow does what the same workflow
-written in Python does.
+They prove, by running, that the app gives what core gives: the same
+workflow, run through the UI, has the same result as in core.
+
+Since 2026-12-22 (dev_plan/142, owner) each workflow exists once, in core
+(`simple_steps_core.examples`), in core 2.0's syntax, with what every step
+should give. The app imports them; it copies no tool, resource or workflow.
+`agent_demo/` is the exception until the agent moves onto 2.0: its tools and
+workflows are its own (1.x), and its checks are in its `runme.py`.
 
 ## 1. Structure
 
 - **REQ-EX-001:** the examples are a main example and sub-examples, one per
-  theme: `basic/` (core verbs and data manipulation), `dummy_llm/`
-  (resources, with an optional real model) and `plotly_charts/` (Plotly
-  figures and other rich cells). Each sub-example has:
-  - a package (an `__init__.py`), with its tools in one module that imports
-    nothing from its own folder, so the main example can import it as
-    `<name>.<module>` without changing the import path;
-  - an `app.py` building an `App` of those tools, whose workspace is the
-    sub-example's `workspace/`;
-  - saved workflows in `workspace/projects/<name>/`;
-  - a Python twin of each saved workflow (except one using a real model): one
-    line per saved step, whose right-hand side is the step's formula;
-  - a `runme.py`.
-- **REQ-EX-002:** the main example's `app.py` offers every sub-example's
-  tools and resources, and its workspace holds a workflow using tools from
-  each sub-example.
-
-- **REQ-EX-006:** `bad_examples/` shows mistakes and their corrections. Each
-  case is a step written wrong, what Simple Steps does with it — refuses it,
-  warns, or runs it with failed rows nothing catches — the words it uses, and
-  the step written right. One list of cases (`bad_cases.py`) is the source of
-  its two saved workflows (`mistakes`, `corrected`) and its README. Its
-  `runme.py` fails unless every mistake goes wrong in exactly the listed way
-  and words, every correction runs with no warning and no uncaught failed
-  row and matches its Python twin, and the saved files match the list.
+  theme: `basic/`, `dummy_llm/`, `resource_kinds/`, `plotly_charts/`,
+  `image_processing/`, `bad_examples/` (and `agent_demo/`). A sub-example is
+  an `app.py` and a README: the `app.py` is one call,
+  `SIMPLE_STEPS.example_apps.core_app(names, project=, title=)`, offering
+  core's examples *names* (their tools, resource types and ready-made
+  resources) and writing their workflows, in core 2.0's saved form
+  (`"core": "2.0"`), to `~/.simple-steps/examples/<project>/projects/<project>/`.
+- **REQ-EX-002:** the main example's `app.py` offers every example workflow
+  in one project, among them `all-examples`, one workflow over several
+  examples' tools and resources.
+- **REQ-EX-006:** `bad_examples/` shows mistakes and their corrections, from
+  core's one list of cases (`simple_steps_core.examples.mistakes.cases`): its
+  `mistakes` workflow is each case written wrong, after the good steps they
+  read; `corrected` is core's example. Each mistake goes wrong the way its
+  case says (refused: kept `invalid`, saying why; fails: its rows fail); each
+  correction runs.
+- Workflows core doesn't hold yet (`mistakes`, `local-llm`, `all-examples`)
+  are made in `example_apps.EXTRAS` from core's parts, in core 2.0's syntax,
+  until core holds them (core-proposals/016 A6).
 
 ## 2. Checking
 
-- **REQ-EX-003:** a sub-example's `runme.py` runs each of its saved
-  workflows step by step the way the UI's Run does (the engine `/api/run`
-  calls), runs its Python twin in simple-steps-core, and fails unless every
-  step's output matches — cell for cell, with images, tables and Plotly
-  figures compared by content — and every explicit expectation it states
-  holds. A workflow that needs something absent (a local model) is skipped
-  with the reason, not failed. It exits non-zero on any failure.
-- **REQ-EX-004:** the main example's `runme.py` runs every sub-example's
-  `runme.py`, then checks the main workflow the same way, and exits non-zero
-  if any of them failed. `--main-only` checks just the main workflow.
-- **REQ-EX-005:** the checks run in the test suite, and the full install test
-  runs the main `runme.py` from the copy `--load-examples` makes.
+- **REQ-EX-003:** `examples/runme.py` checks every workflow of the main
+  example through the routes the UI calls: listed and loaded from its
+  project, opened (`/api/workflow/open`), every step run (`/api/run`), each
+  read back (`/api/view`), and compared with core's record
+  (`examples.compare`; a rich cell by its type, as the grid shows it). A
+  workflow made from core's parts is checked against its cases (mistakes) or
+  for every step completing. A known difference is listed exactly, with why,
+  in `example_apps.KNOWN`. A workflow that needs something absent (a local
+  model) is skipped with the reason. It exits non-zero on any difference.
+- **REQ-EX-004:** that check covers the main workflow, `all-examples`.
+- **REQ-EX-005:** the check runs in the test suite (`tests/test_examples.py`),
+  and the full install test runs `runme.py` from the copy `--load-examples`
+  makes.

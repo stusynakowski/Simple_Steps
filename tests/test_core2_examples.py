@@ -84,7 +84,6 @@ def test_the_app_s_own_workflow_files_never_open_in_core_2():
     from pathlib import Path
     files = sorted((Path(__file__).resolve().parents[1] / "src" / "SIMPLE_STEPS" / "examples")
                    .rglob("*.simple-steps-workflow"))
-    assert len(files) >= 13
     for f in files:
         assert not core2.is_v2(json.loads(f.read_text())), f.name
     for name in examples.names():

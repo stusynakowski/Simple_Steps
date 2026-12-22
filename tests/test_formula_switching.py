@@ -4,17 +4,11 @@ when written (spec 012).
 
 TEST-FORM-01 covers REQ-FORM-001 (one shape verb per step), TEST-FORM-02
 REQ-FORM-002 (a verb that applies no tool keeps its default tool), TEST-FORM-03
-the switches the editor makes, end to end through ``/api/run``, TEST-FORM-06
-REQ-FORM-006 (every tool, switched to and run), and TEST-FORM-07 REQ-FORM-007
-(the shipped examples round-trip through the editor's parts).
+and the switches the editor makes, end to end through ``/api/run``.
 """
 from __future__ import annotations
 
-import json
 import re
-import subprocess
-import sys
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -27,12 +21,10 @@ from SIMPLE_STEPS.core_bridge import bound
 from SIMPLE_STEPS.decorators import simple_step_tool
 from SIMPLE_STEPS.main import app
 from SIMPLE_STEPS.operation_formula import (
-    FormulaError, describe, format_parts, is_canonical, operation_of, read, to_parts,
+    FormulaError, format_parts, operation_of, read, to_parts,
 )
 from SIMPLE_STEPS.catalog import catalog
 
-ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = ROOT / "src" / "SIMPLE_STEPS" / "examples"
 
 #: Core's verbs that apply no tool, from its own catalog.
 MODIFIERS = catalog().describe()["modifiers"]
@@ -264,37 +256,7 @@ def test_every_verb_on_a_tool_runs_or_is_refused_when_written(client, numbers, v
         assert detail["error_type"] in ("ValueError", "GridStepError"), (formula, detail)
 
 
-# ── TEST-FORM-06 · REQ-FORM-006 ──────────────────────────────────────────────
-
-def test_every_example_tool_switched_to_runs_or_says_why():
-    """REQ-FORM-006: over the main example's tools (every sub-example's), a switch
-    always compiles and never ends in an internal error."""
-    done = subprocess.run(
-        [sys.executable, str(ROOT / "tests" / "fixtures" / "switch_sweep.py"),
-         str(EXAMPLES / "app.py")],
-        capture_output=True, text=True, timeout=300,
-    )
-    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
-    result = json.loads(done.stdout.strip().splitlines()[-1])
-    assert result["ran"] > 50, result                 # most tools fit some upstream
-    assert result["internal"] == [], json.dumps(result["internal"], indent=1)
-
-
-# ── TEST-FORM-07 · REQ-FORM-007 ──────────────────────────────────────────────
-
-def _example_formulas():
-    for path in sorted(EXAMPLES.rglob("*.simple-steps-workflow")):
-        if "bad_examples" in path.parts:
-            continue                                  # its mistakes are meant to fail
-        for step in json.loads(path.read_text()).get("steps", []):
-            formula = step.get("expression") or step.get("formula") or ""
-            if is_canonical(formula):
-                yield pytest.param(formula, id=f"{path.stem}:{step.get('name')}")
-
-
-@pytest.mark.parametrize("formula", list(_example_formulas()))
-def test_example_formulas_round_trip_through_the_editor(formula):
-    """REQ-FORM-007: read → parts → format_parts → read is the identity."""
-    written = format_parts(_parts_of(formula))
-    assert describe(written)["operation"] == describe(formula)["operation"]
-    assert _parts_of(written) == _parts_of(formula)
+# TEST-FORM-06 (REQ-FORM-006) and TEST-FORM-07 (REQ-FORM-007) were retired
+# 2026-12-22 with the 1.x example copies they swept: the shipped examples are
+# core's, in 2.0 syntax, and core runs the switch sweep for 2.0 itself
+# (tests/canonical/test_switch_sweep.py). dev_plan/142, owner-confirmed.

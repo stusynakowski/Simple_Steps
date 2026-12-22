@@ -457,3 +457,25 @@ of each whole sheet, stop past the end): `ages` 1,315 ms for 8 rows ×
 the other fifteen ~25 ms each. In the app these are most of a 2.0 run's
 time (the adapter reads each step that ran once, to store it).
 **Ask:** a sheet read costing about its size.
+
+### A6. Three of the app's workflows, for core's examples
+
+The app's examples are now core's, imported (owner, 2026-12-22). Three it
+ships aren't in `simple_steps_core.examples`, so the app makes them from
+core's parts (`SIMPLE_STEPS/example_apps.py`, `EXTRAS`), in core 2.0's
+syntax; each was run in core 2.0 through the app's routes:
+
+- **`mistakes`**: `cases.SOURCES`, then each `cases.CASES[i].bad`. With D52 a
+  refused step is kept, invalid, so it can be an example now. Ran: every case
+  goes wrong as its `kind` says **except `nullable_column`**: its case says
+  `refused`, core 2.0 runs it and fails the gap's row (*"a gap into n, which
+  isn't Optional (R12)"*). The kinds look like 1.x's; please re-record them.
+- **`local-llm`**: `summarize` over `res["local_llm"]` (`OllamaLLM`,
+  `dummy_llm.tools.ready_made()`), and `res["local_llm"].complete` as a
+  source. Ran with `OLLAMA_MODEL=qwen3:4b`: all three steps complete.
+- **`all-examples`**: one workflow over basic's, all-orchestrations',
+  dummy_llm's and charts' tools, plus `basic.tools.add_n` (in the module,
+  not in any example's tool list). Ran: all ten steps complete.
+
+**Ask:** hold them as examples (with `needs` for local-llm's model, and a
+record), so the app imports them like the rest and `EXTRAS` goes.

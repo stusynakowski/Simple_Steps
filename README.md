@@ -132,11 +132,12 @@ a Streamlit app:
 pip install "simple-steps @ git+https://github.com/stusynakowski/Simple_Steps.git"
 simple-steps --load-examples              # copies them to ./examples
 simple-steps run examples/app.py          # the main example; or examples/basic/app.py, …
-python examples/runme.py                  # run every example's workflows and check each step
+python examples/runme.py                  # check every workflow through the UI's routes
 ```
 
-Each example has saved workflows in its `workspace/`, the same workflows
-written in Python, and a `runme.py` that runs both and checks they agree. See
+The example workflows are core's (`simple_steps_core.examples`), in core
+2.0's syntax, imported rather than copied; `runme.py` checks the UI gives
+what core says each step should. See
 [`src/SIMPLE_STEPS/examples/README.md`](src/SIMPLE_STEPS/examples/README.md).
 
 `simple-steps run <file>` serves the `App` the file builds, with the file's
@@ -592,9 +593,10 @@ Simple_Steps/
 ├── src/
 │   └── SIMPLE_STEPS/              # The pip-installable package
 │       ├── cli.py                 # `simple-steps` entry point: run, --load-examples
-│       ├── examples/              # Shipped examples (basic, dummy_llm, plotly_charts, main);
+│       ├── examples/              # Shipped examples: thin apps over core's examples;
 │       │                          #   `simple-steps --load-examples` copies them
-│       ├── example_check.py       # What the examples' runme.py scripts run and check with
+│       ├── example_apps.py        # Builds them from core's, and checks them through the UI's routes
+│       ├── example_check.py       # The 1.x checker (agent_demo, scripts/ui_status)
 │       ├── cli_dev.py             # `simple-steps-dev` — backend + Vite together
 │       ├── cli_local.py           # `simple-steps-local` desktop mode (pywebview)
 │       ├── build_frontend.py      # Bundle builder (python -m SIMPLE_STEPS.build_frontend)

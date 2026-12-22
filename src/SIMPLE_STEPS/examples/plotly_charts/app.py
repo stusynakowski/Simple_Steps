@@ -1,24 +1,19 @@
 """
-app.py — the Plotly example as a Simple Steps application.
+app.py — Plotly: charts and rich cells.
 
-    simple-steps run examples/plotly_charts/app.py
-    python examples/plotly_charts/app.py
+    simple-steps run examples/plotly_charts/app.py   # serve it, open the UI
+    python examples/plotly_charts/app.py             # the same, via app.serve()
 
-Its workflows are in ``workspace/projects/plotly_charts/``. ``runme.py`` runs
-them headlessly and checks them.
+Its workflows, tools and resources are core's (``simple_steps_core.examples``),
+imported, not copied (``SIMPLE_STEPS.example_apps``). Open a workflow from the
+file explorer and press Run Workflow; ``examples/runme.py`` checks that the UI
+gives what core says each step should.
 """
 
-from pathlib import Path
+from SIMPLE_STEPS.example_apps import core_app
 
-from SIMPLE_STEPS import App
-
-import chart_tools
-
-app = App(
-    tools=[chart_tools],
-    workspace=str(Path(__file__).resolve().parent / "workspace"),
-    title="Plotly: charts and rich cells",
-)
+app = core_app(['rich-cells', 'table-filter-chart'], project="plotly_charts",
+               title="Plotly: charts and rich cells")
 
 if __name__ == "__main__":
     app.serve()

@@ -1,62 +1,33 @@
 """
-runme.py — run every example's checks, then the main example's own workflow.
+runme.py — every example workflow, checked through the UI's routes.
 
-    python examples/runme.py              # every sub-example, then all-examples
-    python examples/runme.py --main-only  # just all-examples
+    python examples/runme.py
 
-Each sub-example's ``runme.py`` runs in its own process (one process serves
-one App), then this one checks ``all-examples`` — a workflow that uses tools
-from all three — against its Python twin (``main_pipeline.py``). Exits non-zero if
-anything doesn't match.
+Each workflow of the main example (``app.py``) is listed and loaded from its
+project, opened, every step run and read back as the UI does
+(``/api/workflow/open``, ``/api/run``, ``/api/view``), and compared with what
+core says it should give (``simple_steps_core.examples``). One line per
+workflow; exit 1 if any differs. local-llm runs only where Ollama has the
+model.
 """
 
-import subprocess
+import importlib.util
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SUB_EXAMPLES = ("basic", "dummy_llm", "resource_kinds", "plotly_charts", "image_processing", "agent_demo", "bad_examples")
+from SIMPLE_STEPS.example_apps import check, model_missing
 
+spec = importlib.util.spec_from_file_location("examples_app", Path(__file__).resolve().parent / "app.py")
+main = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(main)
 
-def run_sub_examples() -> dict:
-    """Each sub-example's runme.py, in its own process: {name: passed}."""
-    results = {}
-    for name in SUB_EXAMPLES:
-        print(f"━━ {name}/runme.py\n", flush=True)
-        done = subprocess.run([sys.executable, str(HERE / name / "runme.py")])
-        results[name] = done.returncode == 0
-        print(flush=True)
-    return results
-
-
-def check_main() -> bool:
-    """all-examples, through the main app, against its twin."""
-    print("━━ all-examples (the main example)\n", flush=True)
-    from SIMPLE_STEPS.example_check import Example
-
-    example = Example(HERE / "app.py")
-    import main_pipeline as pipeline
-
-    example.check("main", "all-examples", twin=pipeline.build_all_examples,
-                  live=pipeline.live_resources, expect={
-        "big": {"city": ["NYC", "LA", "SF"], "n": [4, 2, 3]},
-        "regions": {"region": ["east", "west", "west"]},
-        "summaries": {"summary": ["[main-1] NYC", "[main-1] LA", "[main-1] SF"]},
-        "total_n": {"total_n": [9]},
-        "chart": lambda data, metrics: (list(data["chart"].iloc[0].data[0].y) == [4, 2, 3])
-                 or "the chart's bars should be 4, 2, 3",
-    })
-    return example.finish() == 0
-
-
-def main() -> int:
-    results = {} if "--main-only" in sys.argv[1:] else run_sub_examples()
-    results["all-examples"] = check_main()
-    print("\n━━ summary")
-    for name, passed in results.items():
-        print(f"{'PASS' if passed else 'FAIL'}  {name}")
-    return 0 if all(results.values()) else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+results = check(main.app, "main")
+for name, differs in results.items():
+    print(f"{'ok  ' if not differs else 'DIFF'} {name}")
+    for d in differs[:5]:
+        print(f"       {d}")
+if model_missing():
+    print(f"skip local-llm: {model_missing()}")
+bad = [n for n, d in results.items() if d]
+print(f"\n{len(results) - len(bad)}/{len(results)} give what core says, through the UI's routes")
+sys.exit(1 if bad else 0)

@@ -5,13 +5,11 @@ with ``core: "2.0"`` go to core 2.0 through the adapter, and answer in the
 shape the frontend reads; the run's ref reads back through ``/api/data``.
 Without ``core``, every call is 1.x's, as before.
 
-Core's table-tools (its 2.0 syntax), with the app's own basic tools.
+Core's table-tools (its 2.0 syntax), with its tools, core's.
 """
 from __future__ import annotations
 
-import sys
 import uuid
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,8 +18,6 @@ examples = pytest.importorskip("simple_steps_core.examples")
 
 from SIMPLE_STEPS.main import app  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "SIMPLE_STEPS" / "examples" / "basic"))
-import basic_tools  # noqa: E402, F401  (declares the app's basic tools)
 
 
 def _steps(doc):
@@ -29,7 +25,10 @@ def _steps(doc):
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # table-tools' tools are core's (the app's basic_tools copy went, 2026-12-22)
+    from SIMPLE_STEPS import core2
+    monkeypatch.setattr(core2, "_tools", lambda: list(examples.get("table-tools").tools))
     return TestClient(app)
 
 
