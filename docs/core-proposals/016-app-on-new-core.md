@@ -430,3 +430,21 @@ a reader is stale though nothing it computes changed.
 **Ask:** as M7 asked, rewrite the picks that read the step (`wf["numbers"]`
 → `wf["nums"]`) in the same change, with the reader still `completed`. The
 app then sends a rename alone, and the grid shows no re-run.
+
+### A3. A staged step's planned columns differ from its run's
+
+**Ran** (`examples.open("resources")`, nothing run): `GetSheet` of
+`region_table` gives `columns: ['regions']`; after a run its columns are
+`['city', 'n', 'regions']`, as core's record has them. So the UI shows one
+planned column where three appear. T1's property ("the plan's schema
+conforms to what the run observes") would catch it.
+
+**Ask:** plan the columns a step passes through, or say they're unknown.
+
+### A4. A rich value's pixels don't reach the app (M11)
+
+`GetSheet` gives an image cell as `{kind: "array", shape, dtype, sha1}`;
+the app renders cells (PNG, the viewer) but has only that description, so
+the grid shows `{4 keys}` where 1.x shows the image. **Ask:** a way for the
+host to get a cell's value to render (a message returning it encoded, or a
+documented in-process accessor), with M11's summary for the grid.

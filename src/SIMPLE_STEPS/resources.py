@@ -168,12 +168,24 @@ def simple_step_loaded(name: str, type_: type, /, *, locked: Iterable[str] = (),
 
 
 def loaded_info() -> Dict[str, Dict[str, Any]]:
-    """What the UI may know about the ready-made resources: never a secret."""
-    return {
+    """What the UI may know about the ready-made resources: never a secret.
+    The App's core 2.0 ones (``App(loaded=…)``, for 2.0 workflows) too."""
+    from simple_steps_core.lang import Env as Env2, Loaded as Loaded2
+
+    from . import application
+    out = {
         name: {"type": l.type.__name__, "settings": l.visible, "from_env": l.from_env,
                "locked": sorted(set(l.locked) | set(l.from_env))}
         for name, l in sorted(LOADED.items())
     }
+    app = application.CURRENT
+    for name, l in sorted((app.loaded if app else {}).items()):
+        if isinstance(l, Loaded2):
+            from_env = {k: f"env:{v.name}" for k, v in l.settings.items() if isinstance(v, Env2)}
+            out[name] = {"type": l.type.name,
+                         "settings": {k: v for k, v in l.settings.items() if k not in from_env},
+                         "from_env": from_env, "locked": sorted(set(l.locked) | set(from_env))}
+    return out
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -374,6 +374,9 @@ def run_step(session_id: str, key: str, name: str, steps: list[dict[str, Any]],
     metrics: dict[str, Any] = {
         "engine": "2.0", "rows": page["row_count"], "columns": list(page["columns"]),
         "units": page["row_count"], "failed": len(errors), "errors": errors,
+        # as 1.x says it: failed cells nothing caught (core: the step is
+        # failed); caught ones (mod.try_except) leave it completed, D72
+        "uncaught_failed": len(errors) if status["word"] == "failed" else 0,
         "warnings": list(status["warnings"]),
         "steps": snapshot(session_id, key)["steps"], "groups": [],
     }

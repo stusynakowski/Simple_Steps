@@ -602,7 +602,9 @@ export default function useWorkflow() {
 
     // ── Log: Step starting ──
     const startTime = performance.now();
-    addLog('info', `Running step "${step.label}" with operation "${operationId}"`, {
+    // A 2.0 step's tool is core's to read; 1.x's parse of it may say "noop".
+    const v2 = workflowRef.current.sections?.core === '2.0';
+    addLog('info', v2 ? `Running step "${step.label}"` : `Running step "${step.label}" with operation "${operationId}"`, {
       stepId: id,
       stepLabel: step.label,
       operationId,
@@ -629,7 +631,7 @@ export default function useWorkflow() {
       // never by running the step's previous operation. A workflow in core
       // 2.0's syntax (`"core": "2.0"`) isn't judged by this 1.x parser: the
       // server's core says what's valid (dev_plan/142).
-      if (workflowRef.current.sections?.core !== '2.0') assertFormulaParses(step.formula, parsed);
+      if (!v2) assertFormulaParses(step.formula, parsed);
       await flushWorkflow();
       // Execute the step — use operationId and resolvedConfig derived from the formula
       const res = await runStepApi(
@@ -831,6 +833,11 @@ export default function useWorkflow() {
         }
       }
 
+      // A workflow in core 2.0's syntax carries on past a failure, as core
+      // does (D50): each step runs what it reads first; one that can't run
+      // says why, and the rest still run (dev_plan/142).
+      const carryOn = workflowRef.current.sections?.core === '2.0';
+
       try {
         for (let i = startIndex; i < workflowRef.current.steps.length; i += 1) {
           if (pipelineStatusRef.current !== 'running') break;
@@ -842,7 +849,7 @@ export default function useWorkflow() {
           // If this is not the first step, the previous step's output must be
           // staged.  If it isn't (because that step failed or was skipped),
           // we refuse to run against missing upstream data.
-          if (i > 0) {
+          if (i > 0 && !carryOn) {
             const prevStep = workflowRef.current.steps[i - 1];
             if (prevStep && !staged.has(prevStep.id)) {
               addLog('warn', `Skipping "${liveStep.label}" — upstream step "${prevStep.label}" did not produce staged output`, {
@@ -869,7 +876,12 @@ export default function useWorkflow() {
             detail: `Pipeline index ${i + 1}/${workflowRef.current.steps.length} | Staged outputs: [${[...staged.keys()].join(', ')}]`,
           });
 
-          await runStep(liveStep.id);
+          try {
+            await runStep(liveStep.id);
+          } catch (e) {
+            if (!carryOn) throw e;
+            continue;     // shown on its step (runStep); the rest still run
+          }
 
           // ── Commit to stage on success ──────────────────────────────────
           // runStep updates workflowRef on success and sets outputRefId.
@@ -878,7 +890,7 @@ export default function useWorkflow() {
           // Core's rule (spec 009 REQ-RUN-004): a failed row stops the run
           // unless the step lets it through with mod.try_except. The step
           // keeps its output, so its failed cells can be inspected.
-          if (completedStep?.status === 'completed' && (completedStep.uncaughtFailed ?? 0) > 0) {
+          if (!carryOn && completedStep?.status === 'completed' && (completedStep.uncaughtFailed ?? 0) > 0) {
             const notRun = workflowRef.current.steps.slice(i + 1).map((s) => s.label);
             addLog('error', `Run stopped at "${completedStep.label}": ${completedStep.uncaughtFailed} row(s) failed`, {
               stepId: completedStep.id,
