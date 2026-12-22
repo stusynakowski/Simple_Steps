@@ -448,3 +448,12 @@ the app renders cells (PNG, the viewer) but has only that description, so
 the grid shows `{4 keys}` where 1.x shows the image. **Ask:** a way for the
 host to get a cell's value to render (a message returning it encoded, or a
 documented in-process accessor), with M11's summary for the grid.
+
+### A5. `GetSheet` is slow on some steps
+
+**Ran** (`examples.open("table-tools")`, every step run, then `GetSheet`
+of each whole sheet, stop past the end): `ages` 1,315 ms for 8 rows ×
+5 columns, `described` 950 ms (4 × 6), `top3` 407 ms, `per_city` 269 ms;
+the other fifteen ~25 ms each. In the app these are most of a 2.0 run's
+time (the adapter reads each step that ran once, to store it).
+**Ask:** a sheet read costing about its size.
