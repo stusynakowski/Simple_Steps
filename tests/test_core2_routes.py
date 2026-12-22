@@ -73,3 +73,28 @@ def test_without_core_a_sync_is_1_x_s_as_before(client):
         {"id": "a", "name": "numbers", "formula": "=make_range[mod.source()](n=3)"}]})
     assert r.status_code == 200, r.text
     assert "engine" not in r.json()
+
+
+def test_the_step_editor_reads_and_writes_through_core(client):
+    """dev_plan/144 E1, E2: the parts of a step as core reads them, and an
+    edit of one part written back in core's form and checked where it stands."""
+    key = f"tt-{uuid.uuid4().hex[:6]}"
+    client.post("/api/workflow/sync", json={"workflow_key": key, "core": "2.0",
+                                            "workflow_steps": _steps(examples.saved("table-tools"))})
+    read = client.post("/api/v2/expression", json={
+        "workflow_key": key, "step": "checked",
+        "text": 'sometimes_fails[mod.map(),mod.try_except(default=-1)]( wf["numbers"] )'}).json()
+    assert read["written"] == 'sometimes_fails[mod.map(), mod.try_except(default=-1)](wf["numbers"])'
+    assert [m["word"] for m in read["modifiers"]] == ["map", "try_except"]
+    assert read["arguments"][0]["pick"] == {"step": "numbers", "columns": None, "rows": "each"}
+    assert [c["class"] for c in read["classes"]] == ["calls", "run", "output"]
+    assert read["status"]["word"] in {"staged", "completed"}
+
+    parts = {**read, "modifiers": read["modifiers"][:1]}          # drop the try_except
+    wrote = client.post("/api/v2/expression", json={"workflow_key": key, "step": "checked",
+                                                    "parts": parts}).json()
+    assert wrote["written"] == 'sometimes_fails[mod.map()](wf["numbers"])'
+    assert wrote["canonical"] == 'sometimes_fails[mod.calls.each_row(), mod.output.place("row")](n=wf["numbers"]["n"])'
+
+    refused = client.post("/api/v2/expression", json={"text": "sometimes_fails(1)"}).json()
+    assert refused["refused"]["message"].startswith("a step has brackets")

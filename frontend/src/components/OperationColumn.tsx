@@ -15,6 +15,7 @@ import { parseFormula } from '../utils/formulaParser';
 import type { FormulaReference, FormulaSpans, ParsedFormula } from '../utils/formulaParser';
 import { useStepColor } from '../context/StepPaletteContext';
 import ToolEditor from './ToolEditor';
+import ExpressionStrip from './ExpressionStrip';
 import StepWidget from './StepWidget';
 import type { PanelId } from './stepPanels';
 import StepOverview from './StepOverview';
@@ -35,6 +36,8 @@ interface OperationColumnProps {
   stepIndex?: number;
   /** All steps before this one — used for the Previous Step Data picker */
   previousSteps?: Step[];
+  /** The workflow's key when it's written in core 2.0's syntax: the strip reads and writes through core (dev_plan/144). */
+  core2Key?: string;
   availableOperations?: OperationDefinition[];
   color?: string;
   isActive: boolean;
@@ -233,6 +236,7 @@ export default function OperationColumn({
   step,
   stepIndex = 0,
   previousSteps = [],
+  core2Key,
   availableOperations = [],
   color = '#444', 
   isActive,
@@ -933,7 +937,16 @@ export default function OperationColumn({
                         editKind={editKind}
                         editBlocked={editBlocked}
                         // Modify: the function's strip over the column, the Formula panel's parts drawn compactly.
-                        editBar={editKind === 'modify' && (
+                        editBar={editKind === 'modify' && (core2Key ? (
+                          <ExpressionStrip
+                            formula={savedFormula}
+                            workflowKey={core2Key}
+                            stepName={step.label}
+                            previousSteps={previousSteps}
+                            tools={availableOperations}
+                            onWrite={writeExpression}
+                          />
+                        ) : (
                           <ToolEditor
                             view="strip"
                             formula={savedFormula}
@@ -944,7 +957,7 @@ export default function OperationColumn({
                             bindings={step.bindings}
                             onChange={(formula, parsed) => handleFormulaUpdate(step.id, formula, parsed)}
                           />
-                        )}
+                        ))}
                         editor={editKind === 'edit' && (
                           <DataEditor
                             data={entered ?? SEED}

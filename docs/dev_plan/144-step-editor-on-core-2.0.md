@@ -212,6 +212,28 @@ the formula as needed."
 
 ## 5. Order
 
+**Built 2026-12-22: E1, E2, and the strip's first cut (E3).**
+- `core2.expression` behind `POST /api/v2/expression`. Core reads the text
+  (`lang.read`), prints it (`surface_text`) and checks it (`CheckProposal`
+  for a named step, else `Check`); Python's `ast` gives each part's text and
+  span. The editor sends back the parts with one changed, and core reads,
+  prints and checks them again. Nothing is recorded. Test:
+  `test_core2_routes.py::test_the_step_editor_reads_and_writes_through_core`.
+- Found while building: core prints a positional whole-step argument
+  explicitly in the canonical text (`wf["numbers"]` →
+  `n=wf["numbers"]["n"]`), so the canonical view shows the binding core
+  chose.
+- `ExpressionStrip` (frontend) on 2.0 workflows, in Modify: function (keeps
+  the arguments the new tool takes, says which went: S2), how it's applied
+  (S4), one chip per argument (S5: step and column selects; S7: each row ↔
+  row 0; a value as Python text), core's problems and warnings (S8). The bar
+  is written only when core reads it and it isn't invalid. 1.x workflows
+  keep `ToolEditor`'s strip.
+- Not yet: S1 search and ordering, adding an unbound parameter, rows
+  matching a condition (shown as text), table verbs and combines (shown as
+  "change it in the formula bar").
+
+
 E1 → E3 (the strip, so the Modify gestures can start) → E4 → E5. Each phase
 is checked against core with the probes in §6, at each new pin.
 
@@ -223,3 +245,80 @@ is checked against core with the probes in §6, at each new pin.
 - Through `k.handle` with the app's tools (`core2._tools()`): `Check` on the
   texts in §1.1–§1.2, `Snapshot`, `Describe`, `GetCell`, `Undo`. The probe
   scripts were throwaway; the rows above are their output.
+
+---
+
+## 7. The formula UI's features, ready to build (2026-12-22)
+
+The owner: "it needs to write to the new form. This rebuilding should be
+automatic. I want to know what features we are planning for this UI so we
+are ready to go when we implement them."
+
+**Writing is automatic (E2).** No feature of the UI builds formula text by
+hand. Every widget edits the step's *parts* (tool, modifiers, one binding per
+parameter). The backend has core print the parts (`to_text`, shorthand where
+one exists, Q2), `Check`s the text, and the app sends it as `SetExpression`.
+Today's `/api/format_formula` and `/api/parse_formula` are 1.x; on a 2.0
+workflow they're replaced by core's printer and reader (E1, E2). The strip's
+"reads" picker writes 1.x's `input` until then.
+
+"Core" says what core `v2.0.0a2` gives for the feature (run, §1). "App" is
+what the app has today.
+
+### 7.1 The formula bar
+
+| # | Feature | Core | App | Phase |
+|---|---|---|---|---|
+| B1 | Shows the step's expression **as written** (Q1) | `written` | 1.x text | E1 |
+| B2 | Each reference coloured, matching a box on the step it reads | `reads`; the spans come from Python's `ast` | built (1.x) | E1 |
+| B3 | Checked on every keystroke, nothing recorded: the refusal's message and its fix under the bar | `Check` (RT1, RF3, R7, C2, R19 …) | checked on Enter | E1 |
+| B4 | **Canonical view** on request: core's longhand, the four classes in order | `text` | missing | E4 |
+| B5 | **Trace** of a clicked cell or selection, read-only, under the bar: `extract_json(cell=wf["p"][1]["j"], path="a")` | `CellOf.sources`; `call` asked of core | missing | after E3 |
+| B6 | Undo / redo of every expression change | `Undo` removes the step after `SetExpression` (§1 a2 note): ask core | 1.x | ask |
+
+### 7.2 The strip (Modify, over the table)
+
+| # | Feature | Core | App | Phase |
+|---|---|---|---|---|
+| S1 | **Function** picker: searchable; tools that fit the selected column's type first; recently used | `Describe.tools` (parameter types) | a plain list (1.x) | E3 |
+| S2 | Swapping the function **keeps every argument the new tool also takes**, and says which were dropped (143 A1) | parameters by name | drops them all | E3 |
+| S3 | The output column keeps its name when the function changes (143 A2) | names it after the step | holds | — |
+| S4 | **How it's applied**: the shorthands in words: every row (`map`), keep rows (`filter`), one row to many (`expand`), combine by… (`collapse`), once | `Describe.words.shorthands` | 1.x verbs | E3 |
+| S5 | **One chip per parameter**, showing its binding: a column of a step, one cell, matching rows, another step, a value, a resource | bindings | "reads" (1.x `input`) | E3 |
+| S6 | A chip's column picker lists the columns of the step it reads, with their types | `GetSheet` columns, types | partly | E3 |
+| S7 | **F4-style toggle** on a chip: each row's own value → the same for every row → one cell (143 C10) | `wf["p"]["c"]` / `wf["p"][0]["c"]` / `wf["p"][1]["c"]` | missing | E3 |
+| S8 | A problem icon with core's message and fix | `Check` | built (1.x) | E3 |
+| S9 | **Preview** before committing: the new values ghosted in the column; Enter keeps, Esc goes back (143 A4) | needs a one-off run, not recorded: ask core | missing | later |
+
+### 7.3 The `fx` panel (two columns, owner 2026-11-10)
+
+| # | Feature | Core | App | Phase |
+|---|---|---|---|---|
+| P1 | Left: **Tool** with its summary and doc | `Describe` | built (1.x) | E4 |
+| P2 | Left: **Modifiers grouped by class**, in core's order input → calls → run → output; each word's settings as fields | `Describe.words` (classes, settings) | a flat 1.x list | E4 |
+| P3 | Adding a modifier offers the shorthands first, the four classes underneath (Q4) | both | missing | E4 |
+| P4 | Right: **Arguments**, each with its binding, type, default, whether required, and doc | `Describe` parameters | built (1.x) | E4 |
+| P5 | Resources as arguments: pick a loaded one or define one | `res["name"]`, `Describe` resource types | built (1.x) | E4 |
+| P6 | Written and canonical texts both shown at the bottom (B4) | `written`, `text` | missing | E4 |
+
+### 7.4 The table, tied to the expression
+
+| # | Feature | Core | App | Phase |
+|---|---|---|---|---|
+| T1 | Selecting a column or row from its header selects only its data cells; it binds by name (143 §2.2) | picks | partly | E3 |
+| T2 | Hovering a chip or argument lights up the column it reads, and the other way round (143 C9) | `reads`, bindings | boxes built | E3 |
+| T3 | **Rename a column** by its header in Modify: writes `mod.output.rename("…")`, or `core.rename` for an entered table (143 §2.2) | staged (run) | missing | E3 |
+| T4 | Renaming a column of entered data rewrites `wf["d"]["old"]` in the steps that read it (143 C11) | a2's "renames keep readers" covers steps; to check for columns | missing | later |
+| T5 | **Calculated column**: change one row's argument, then "apply to every row" writes `mod.map()` (143 B5–B8) | `map` | missing | after E3 |
+| T6 | A failed cell offers "if it fails, use…", writing `mod.try_except(default=…)` (143 E17) | staged | missing | after E3 |
+| T7 | Steps downstream of a Modify show stale; one run brings them up to date (143 E16) | statuses | partly | — |
+| T8 | **Paste values**: a step's results as entered data, `to_rows[mod.source()](data={…})` | staged | missing | later |
+
+### 7.5 What has to land first
+
+E1 (core reads it: one route) and E2 (core writes it: one route) carry every
+row above; with them, the strip and the panel are views over the same parts.
+Then E3 (the strip: S1–S8, T1–T3), E4 (the panel: P1–P6, B4), then the
+gestures (B5, T5, T6). The asks of core that unblock the rest: `call` in
+`CellOf` (B5), `Undo` restoring the old expression (B6), a one-off run for
+preview (S9), and renaming a column keeping its readers (T4).

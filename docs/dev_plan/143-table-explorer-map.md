@@ -541,6 +541,107 @@ and setting stays in the `fx` panel.
 
 ---
 
+## 3.6 Modify is a movable popover, a rigid editor (owner, 2026-12-22)
+
+> "Modifying the function should really apply to the entire output; making
+> it a popover would help consolidate. You should also be able to modify the
+> header (it wouldn't change anything other than the name). Modifying should
+> be a movable popover like the examination widget, but it's the tools to
+> help you modify the output you are selecting. Think of it as a more rigid
+> editor: you are only allowed to modify operations that work."
+
+This replaces the strip over the table (§0.3, 144 E3) for Modify.
+
+- **It modifies the whole output.** The function, how it's applied, what it
+  reads and its settings belong to the step, so the popover is about the
+  step's output, whatever was clicked to open it. Clicking a cell opens it
+  with that cell's trace (144 B5) shown as context; the edits still apply to
+  every row.
+- **Movable, like the selection inspector.** It opens docked over the
+  selection; dragging its title bar pulls it off into a floating window; it
+  stays open until closed. The step's formula is shown live in it, the part
+  being changed highlighted (145 §0).
+- **Rigid: only operations that work.** Every option the popover offers has
+  been checked by core first: the tools it can swap to, the ways to apply it,
+  the columns each parameter can read, the values a setting takes. Options
+  core refuses aren't shown (a count says how many were left out and why, on
+  request). So every click writes a valid formula. **Free editing stays in
+  the formula bar**, where an edit core refuses is shown with its error and
+  corrected there (145 §2.6). The popover is the safe path; the bar is the
+  free one.
+- **The header: rename only.** In Modify, clicking an output column's header
+  opens the popover at **Output**: its name. Renaming writes
+  `mod.output.rename("…")` (a function step) or `core.rename(…)` (a table);
+  it changes the name and nothing else.
+- **Sections, in order:** Function · Applied to · Reads (one row per data
+  parameter: step, column, each row ↔ one row) · Settings (the other
+  parameters, typed) · Output (the column's name; "if it fails, use…").
+
+**Refined by the owner, 2026-12-22:** "Inspect will still take the grid
+selection popover, where we can add the analytics features. Modify will be
+like this, but grid-like as the inspect widget, and will enable valid
+modifications. Editing cells in the table will work as you defined. Anything
+that provides a minor change that we know will be correct if we rerun will
+be fine to edit."
+- **Inspect:** the selection inspector, as today; Analytics joins it there.
+- **Modify:** the same widget as the inspector (docked over the selection,
+  pulled off by its title bar, the selection shown as a grid), with the
+  valid changes beside the grid. The output's header in that grid is
+  renamed in place.
+- **Edit:** typing into entered data's cells, as §0.1 and the mock-up's Edit
+  board define.
+- **The test for what Modify offers:** a change core accepts now and that
+  we know will be correct when the step runs again (a rename, a setting core
+  accepts, a column of the right type, a swap core accepts). Anything else
+  goes through the formula bar.
+
+**Less at once (owner, 2026-12-22: "still too busy, we are showing too many
+parameters at once and it's overwhelming, but right idea").** The Modify
+widget shows the step as **one sentence of chips**: "Runs [extract_json] on
+[every row] of [raw · json] with [path "a"]". Only parameters that are set
+appear; ones left at their defaults don't. Clicking a chip opens that part's
+choices alone (a short, searchable list of what fits), and the rest stay
+closed. "If a row fails" appears only when a row has failed, as one line
+with a link. The grid of the selection stays on the left.
+
+**What core gives, run 2026-12-22 at a2:**
+- Checking candidates: `CheckProposal` takes about 28 ms a candidate, so one
+  route can check a few dozen options in under 2 s. That route (the
+  options of one part, each checked: `POST /api/v2/options`) is the
+  backend's share.
+- Core's check is static: "works" means core accepts it before running.
+  With tools that declare typed parameters it refuses `RF3`, `R7`, `R19`
+  and, once the step it reads has run, `C2`. Tools without declared
+  parameters (core's table-tools examples) pass nearly everything.
+- **A rename re-runs the tool.** `bump[mod.map(), mod.output.rename("y")]`
+  after a run: the step goes stale and running it called the tool 3 more
+  times for 3 rows. **Ask of core:** a change to the output's name only
+  relabels the stored result.
+
+## 3.7 Building it: fixes on what's there, not a redesign (owner, 2026-12-22)
+
+> "The concepts are there, just don't disrupt too much of what we have; it's
+> more fixes and cleanup than a complete redesign of what we have so far."
+
+The mock-up (Inspect, Edit, Modify boards) is the direction. Each piece lands
+as a small change to the component that already does the job:
+
+| # | Fix | On | Change |
+|---|---|---|---|
+| X1 | Modify opens the inspector's shell | `SelectionInspector` | a Modify body in the same docked / pull-off widget; the strip over the table (`ExpressionStrip` in `editBar`) moves into it, its widgets reused |
+| X2 | The step as one sentence of chips | `ExpressionStrip` | lay its existing widgets out as "Runs [tool] on [how] of [reads] with [set ones]"; one chip open at a time; defaults hidden |
+| X3 | Only options that work | backend `core2` + `ExpressionStrip` | `POST /api/v2/options`: one part's candidates, each `CheckProposal`ed; the chip lists only those |
+| X4 | Header renames in Modify | `DataOutputGrid` header | a click on the output's header in Modify opens X1 at its name; writes `mod.output.rename` |
+| X5 | Edit looks like the grid | `DataEditor` CSS | cells read as text until focused; the type under each header name; the × on hover moves into a header / row-number popover |
+| X6 | Add row / column as placeholders | `DataEditor` | the + buttons become a faint last row ("Type to add a row") and column |
+| X7 | A typed value that doesn't fit its column | `DataEditor` | an amber corner and one line under the table |
+| X8 | Widgets follow the bar as you type | `OperationColumn` | the strip / Modify read the bar's live text, not the saved formula (145 §0) |
+| X9 | Colour only for state | `ToolEditor.css`, `OperationColumn.css` | part colours removed; red, amber, blue selection, the step's dot |
+| X10 | Analytics in the inspector | `SelectionInspector` | later: the ⋮ stays until then |
+
+Order: X8, X5–X7 (Edit fixes), X3, X2, X1 + X4, X9. Each one is small and
+shippable alone.
+
 ## 4. Questions
 
 | # | Question | Answer |

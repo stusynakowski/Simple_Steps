@@ -471,3 +471,122 @@ def close(session_id: str, key: str) -> None:
     """Forget workflow *key*'s kernel here."""
     with _GUARD:
         _LIVE.pop((session_id, key), None)
+
+
+# ── the step editor's parts (dev_plan/144 E1, E2) ───────────────────────────
+#
+# Core reads the text (``lang.read``, shorthand as written) and prints it
+# (``surface_text``); ``Check`` gives its canonical text and status. Python's
+# own ``ast`` gives each part's text and place in that printed text, so the
+# editor can change one part and send the parts back. No reading rules here.
+
+def _spanner(text: str):
+    """The span ``[start, end)`` in characters of an ``ast`` node of *text*
+    (``ast`` counts columns in UTF-8 bytes)."""
+    lines = text.splitlines(keepends=True) or [""]
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+
+    def at(line: int, col: int) -> int:
+        return starts[line - 1] + len(lines[line - 1].encode()[:col].decode(errors="ignore"))
+    return lambda n: [at(n.lineno, n.col_offset), at(n.end_lineno, n.end_col_offset)]
+
+
+def _call_parts(text: str) -> dict[str, Any]:
+    """*text*'s parts when it's a call, ``tool[modifiers](arguments)``: each
+    part's text and span; ``{"kind": "other"}`` for anything else (a table
+    verb, a combine), which the editor shows as text."""
+    import ast
+    tree = ast.parse(text, mode="eval").body
+    if not (isinstance(tree, ast.Call) and isinstance(tree.func, ast.Subscript)):
+        return {"kind": "other"}
+    span = _spanner(text)
+    seg = lambda n: text[slice(*span(n))]
+    head, inside = tree.func.value, tree.func.slice
+    mods = inside.elts if isinstance(inside, ast.Tuple) else [inside]
+
+    def modifier(m: ast.AST) -> dict[str, Any]:
+        name = seg(m.func) if isinstance(m, ast.Call) else seg(m)
+        word = name[4:] if name.startswith("mod.") else name
+        args = ([[None, seg(a)] for a in m.args] + [[k.arg, seg(k.value)] for k in m.keywords]
+                if isinstance(m, ast.Call) else [])
+        return {"text": seg(m), "span": span(m), "word": word, "shorthand": "." not in word,
+                "args": args}
+    return {"kind": "call", "tool": {"text": seg(head), "span": span(head)},
+            "modifiers": [modifier(m) for m in mods],
+            "arguments": [{"name": None, "text": seg(a), "span": span(a), "value_span": span(a)}
+                          for a in tree.args]
+                         + [{"name": k.arg, "text": seg(k.value), "span": span(k),
+                             "value_span": span(k.value)} for k in tree.keywords]}
+
+
+def _value(v: Any) -> dict[str, Any]:
+    """What an argument is bound to, for the editor's chips: a pick of a
+    step (its columns, and its rows: ``"each"`` row's own, one row by
+    position, or ``"some"``), a resource, or a literal."""
+    from simple_steps_core.lang import Literal, Pick, Resource
+    if isinstance(v, Pick):
+        cols = v.columns if v.columns is None or isinstance(v.columns, str) else list(v.columns)
+        rows = "each" if v.rows is None else v.rows if isinstance(v.rows, int) else "some"
+        return {"pick": {"step": v.step, "columns": cols, "rows": rows}}
+    if isinstance(v, Resource):
+        return {"resource": v.name}
+    if isinstance(v, (Literal, str, int, float, bool, list, dict, tuple)) or v is None:
+        return {"literal": True}
+    return {"other": type(v).__name__}
+
+
+def _joined(parts: dict[str, Any]) -> str:
+    """The parts the editor sends back, as one text for core to read."""
+    args = ", ".join(a["text"] if not a.get("name") else f'{a["name"]}={a["text"]}'
+                     for a in parts.get("arguments", []))
+    mods = ", ".join(m["text"] for m in parts.get("modifiers", []))
+    return f'{parts["tool"]["text"]}[{mods}]({args})' if mods else f'{parts["tool"]["text"]}({args})'
+
+
+def expression(session_id: str, key: str | None, text: str | None = None,
+               parts: dict[str, Any] | None = None, step: str | None = None) -> dict[str, Any]:
+    """A step's expression for the step editor (dev_plan/144 E1, E2): *text*
+    as typed, or the editor's *parts* (as this answers them, one changed).
+
+    Answers ``written`` (core's print of what was written, shorthand kept),
+    its parts (``tool``, ``modifiers``, ``arguments`` with each one's binding),
+    and, when workflow *key* is open here, core's check: ``canonical`` (the
+    longhand), its ``classes`` (the modifiers by class), and ``status``.
+    *step*: the step it's for, checked where it stands (``CheckProposal``);
+    without it, as a step after the last (``Check``). Nothing is recorded.
+    ``refused`` when core can't read it, with core's message."""
+    from simple_steps_core.lang import TextError, read, surface_text
+    text = _joined(parts) if parts is not None else (text or "")
+    out: dict[str, Any] = {"written": text, "kind": "other", "refused": None,
+                           "canonical": None, "classes": [], "status": None}
+    try:
+        w = read(text, _tools())
+        written = surface_text(w)
+    except TextError as e:
+        out["refused"] = {"message": str(e), "column": e.column}
+        return out
+    out.update(_call_parts(written), written=written)
+    if out["kind"] == "call" and hasattr(w, "keywords"):       # a tool call as written
+        bound = [*w.positional, *(v for _, v in w.keywords)]
+        for arg, v in zip(out["arguments"], bound):
+            arg.update(_value(v))
+    live = _live(session_id, key) if key else None
+    if live is None:
+        return out
+    with live.lock:
+        if step:
+            reply = _ask(live, {"type": "CheckProposal", "steps": [{"name": step, "text": written}]})
+            checked = (reply.get("steps") or [{}])[0]
+        else:
+            checked = _ask(live, {"type": "Check", "text": written})
+    if checked.get("type") == "Refused" or "status" not in checked:
+        out["refused"] = {"message": _said(checked) or "core couldn't check it", "column": None}
+        return out
+    out.update(canonical=checked.get("text"), status=checked.get("status"))
+    if out["canonical"]:
+        canon = _call_parts(out["canonical"])
+        out["classes"] = [{"class": m["word"].split(".")[0], "word": m["word"].split(".", 1)[-1],
+                           "args": m["args"]} for m in canon.get("modifiers", [])]
+    return out

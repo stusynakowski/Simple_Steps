@@ -81,6 +81,20 @@ def api_format_formula(payload: dict = Body(...)):
     return {"formula": formula, "parsed": describe(formula)}
 
 
+@app.post("/api/v2/expression")
+def api_v2_expression(payload: dict = Body(...), session_id: str = Depends(get_session_id)):
+    """A step's expression in core 2.0's syntax for the step editor
+    (dev_plan/144 E1, E2): ``text`` as typed, or the editor's ``parts`` (as
+    this answered them, one changed), for step ``step`` of workflow
+    ``workflow_key``. Core reads it, prints it and checks it; nothing is
+    recorded (core2.expression)."""
+    from . import core2
+    from .engine import _normalize_session_id
+    return core2.expression(_normalize_session_id(session_id), payload.get("workflow_key"),
+                            text=payload.get("text"), parts=payload.get("parts"),
+                            step=payload.get("step"))
+
+
 @app.post("/api/infer_verb")
 def api_infer_verb(
     payload: dict = Body(...),

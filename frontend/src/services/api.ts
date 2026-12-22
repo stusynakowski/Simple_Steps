@@ -965,3 +965,65 @@ export async function updateSettings(updates: Partial<SimpleStepsSettings>): Pro
     return r.json();
 }
 
+
+/** One argument of a 2.0 step as core reads it (dev_plan/144 E1): its text,
+ *  and what it's bound to: a pick of a step (its column, and its rows:
+ *  each row's own, one row by position, or "some"), a resource, a literal. */
+export interface ExpressionArgument {
+  name: string | null;
+  text: string;
+  span: [number, number];
+  value_span: [number, number];
+  pick?: { step: string; columns: string | string[] | null; rows: 'each' | 'some' | number };
+  resource?: string;
+  literal?: boolean;
+  other?: string;
+}
+
+/** One modifier as written: `mod.map()` (a shorthand) or `mod.output.rename("v")`. */
+export interface ExpressionModifier {
+  text: string;
+  span: [number, number];
+  word: string;
+  shorthand: boolean;
+  args: [string | null, string][];
+}
+
+/** A step's expression in core 2.0's syntax, as core reads, prints and checks
+ *  it (`POST /api/v2/expression`, dev_plan/144 E1, E2). Nothing is recorded. */
+export interface Expression2 {
+  written: string;
+  kind: 'call' | 'other';
+  refused: { message: string; column: number | null } | null;
+  canonical: string | null;
+  classes: { class: string; word: string; args: [string | null, string][] }[];
+  status: {
+    word: string;
+    why: string | null;
+    problems: { condition: string; message: string; fix?: string | null }[];
+    warnings: string[];
+  } | null;
+  tool?: { text: string; span: [number, number] };
+  modifiers?: ExpressionModifier[];
+  arguments?: ExpressionArgument[];
+}
+
+/** The parts the editor sends back: as `Expression2` gave them, one changed. */
+export type ExpressionParts = Pick<Expression2, 'tool' | 'modifiers'> & {
+  arguments: Pick<ExpressionArgument, 'name' | 'text'>[];
+};
+
+/** Core reads *text* (or the editor's *parts*) for step *step* of 2.0
+ *  workflow *workflowKey*: its written form, parts, canonical form and status. */
+export async function readExpression(
+  workflowKey: string, step: string, what: { text: string } | { parts: ExpressionParts },
+): Promise<Expression2> {
+  const response = await fetch(`${API_BASE}/v2/expression`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workflow_key: workflowKey, step, ...what }),
+  });
+  if (!response.ok) throw new Error(`core couldn't read it: ${response.statusText}`);
+  return response.json();
+}

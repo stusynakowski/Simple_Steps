@@ -1133,6 +1133,7 @@ export default function MainLayout() {
                   step={step}
                   stepIndex={index}
                   previousSteps={previousSteps}
+                  core2Key={workflow.sections?.core === '2.0' ? (workflow.id || 'untitled') : undefined}
                   color={step.step_color ?? stepColor(index, workflow.steps.length)}
                   isActive={isExpanded}
                   isSqueezed={!isExpanded}
