@@ -30,7 +30,7 @@ dependencies = [
     # main at install time, which drifts from the submodule this repo is
     # developed against -- an older core lacks ResourceSpec and makes the
     # whole package unimportable. Bump this together with the submodule.
-    "simple-steps-core @ git+https://github.com/stusynakowski/simple-steps-core.git@14682a00089b056393188ff62cc4d8f70141e54e",
+    "simple-steps-core @ git+https://github.com/stusynakowski/simple-steps-core.git@4a2a6882a7c4c1b50c6735349c757b13168d006e",
     "fastapi>=0.109.0",
     "uvicorn[standard]>=0.27.0",
     "pydantic>=2.6.0",
