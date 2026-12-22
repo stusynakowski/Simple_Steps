@@ -626,8 +626,10 @@ export default function useWorkflow() {
 
     try {
       // An expression that doesn't parse fails here, as one error cell —
-      // never by running the step's previous operation.
-      assertFormulaParses(step.formula, parsed);
+      // never by running the step's previous operation. A workflow in core
+      // 2.0's syntax (`"core": "2.0"`) isn't judged by this 1.x parser: the
+      // server's core says what's valid (dev_plan/142).
+      if (workflowRef.current.sections?.core !== '2.0') assertFormulaParses(step.formula, parsed);
       await flushWorkflow();
       // Execute the step — use operationId and resolvedConfig derived from the formula
       const res = await runStepApi(

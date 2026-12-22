@@ -121,8 +121,13 @@ class App:
             self.tools += _tools_of(item)
         self.resource_types: List[type] = [_resource_type(cls) for cls in resources]
         self.loaded: Dict[str, Any] = {}
+        from simple_steps_core.lang import Loaded as Loaded2
+
         from .resources import ResourceError, register_loaded
         for name, item in (loaded or {}).items():
+            if isinstance(item, Loaded2):     # core 2.0's: for 2.0 workflows (core2.py)
+                self.loaded[name] = item
+                continue
             try:
                 self.loaded[name] = register_loaded(name, item)
             except ResourceError as exc:
@@ -262,8 +267,11 @@ def _caller_folder() -> str:
 
 
 def _tools_of(item: Any) -> List[Any]:
-    """The tools a module (the ones it defines), or a single tool, contributes."""
+    """The tools a module (the ones it defines), or a single tool, contributes.
+    A single tool may also be core 2.0's: its ``Tool``, or a plain function
+    (a tool in 2.0), offered to workflows written in 2.0 (``core2.py``)."""
     from simple_steps_core import Tool
+    from simple_steps_core.lang import Tool as Tool2
 
     if isinstance(item, types.ModuleType):
         found = [v for v in vars(item).values()
@@ -271,7 +279,7 @@ def _tools_of(item: Any) -> List[Any]:
         if not found:
             raise AppError(f"module {item.__name__} has no @simple_step_tool functions")
         return found
-    if isinstance(item, Tool):
+    if isinstance(item, (Tool, Tool2)) or inspect.isfunction(item):
         return [item]
     name = getattr(item, "__name__", repr(item))
     raise AppError(f"{name} isn't a tool; decorate it with @simple_step_tool")

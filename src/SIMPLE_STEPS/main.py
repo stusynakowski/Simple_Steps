@@ -567,7 +567,11 @@ async def execute_step(
     bucket; references created in another session cannot be read here.
     """
     import asyncio as _asyncio
-    if payload.core == "2.0":                       # a file in core 2.0's syntax (D71): core2.py
+    from . import kernels as _kernels
+    from .engine import _normalize_session_id as _sid
+    if payload.core == "2.0" or (payload.workflow_key and _kernels.v2_steps(
+            _sid(session_id), payload.workflow_key) is not None):
+        # a file in core 2.0's syntax (D71), said here or opened so: core2.py
         return await _run_core2(payload, session_id)
     try:
         # Run the (synchronous) engine in a thread so it doesn't block the
@@ -616,22 +620,25 @@ async def execute_step(
 async def _run_core2(payload: StepRunRequest, session_id: str):
     """``/api/run`` for a workflow in core 2.0's syntax: run in core 2.0
     through the adapter (core2.run_step, core's messages), answered in the
-    same shape. Groups and force wait for core 2.0's sections and re-runs."""
+    same shape: the workflow as the request gives it, or as the server owns it
+    (A1); ``force`` runs it again (core's ``Refresh``). A section's run waits
+    for core 2.0's section messages (016, "At v2.0.0a1")."""
     import asyncio as _asyncio
 
-    from . import core2
+    from . import core2, kernels
     from .engine import _normalize_session_id, save_dataframe
     if payload.group is not None or not payload.workflow_key or payload.step_id is None:
         return JSONResponse(status_code=400, content={
-            "detail": "core 2.0 runs a step of a workflow: step_id and workflow_key, no group yet",
+            "detail": "core 2.0 runs a step of a workflow: step_id and workflow_key, no section yet",
             "error_type": "Core2", "step_id": payload.step_id})
-    steps = payload.workflow_steps or []
+    steps = payload.workflow_steps or kernels.v2_steps(
+        _normalize_session_id(session_id), payload.workflow_key) or []
     name = next((str(s.get("name")) for s in steps if s.get("id") == payload.step_id), payload.step_id)
     try:
         loop = _asyncio.get_event_loop()
         ref, metrics = await loop.run_in_executor(None, lambda: core2.run_step(
             _normalize_session_id(session_id), payload.workflow_key, name, steps, payload.resources,
-            store=lambda frame: save_dataframe(frame, session_id=session_id)))
+            store=lambda frame: save_dataframe(frame, session_id=session_id), force=payload.force))
         return StepRunResponse(status="success", output_ref_id=ref, metrics=metrics)
     except ValueError as e:                          # core said why it can't run
         return JSONResponse(status_code=400, content={

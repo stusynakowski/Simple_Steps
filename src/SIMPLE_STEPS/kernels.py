@@ -250,8 +250,12 @@ def save_all() -> None:
 
 def forget(session_id: str) -> None:
     """Drop a session's live kernels, unsaved (tests; a session that ends)."""
+    from . import core2
     with _GUARD:
         _LIVE.pop(session_id, None)
+    for sid, key in [k for k in _V2 if k[0] == session_id]:
+        core2.close(sid, key)
+        del _V2[(sid, key)]
 
 
 import atexit as _atexit  # noqa: E402
@@ -491,6 +495,9 @@ def view(session_id: str, key: str, name: str, start: int = 0, stop: int = 50) -
     ``None`` when the workflow has no live kernel or no such step: the UI
     syncs first.
     """
+    if (session_id, key) in _V2:
+        from . import core2
+        return core2.view(session_id, key, name, start, stop)
     from .cell_types import cell
     with _GUARD:
         s = _LIVE.get(session_id, {}).get(key)
@@ -722,8 +729,69 @@ def sync_only(session_id: str, key: str, steps: List[Dict[str, Any]],
 _EDIT = threading.Lock()
 
 
+# A workflow whose document says ``"core": "2.0"`` (core's D71) runs in core
+# 2.0 through the adapter (core2.py): the same calls, the same answers; its
+# document and version are kept here, its kernel there. In memory only, until
+# core's disk store (016 M10); no sections yet (016, "At v2.0.0a1", A1).
+
+#: (session, key) → a 2.0 workflow's ``{"doc", "version", "refused"}``.
+_V2: Dict[tuple, Dict[str, Any]] = {}
+
+
+def _is_v2(doc: Optional[Dict[str, Any]]) -> bool:
+    from . import core2
+    return bool(doc) and doc.get("core") == core2.CORE
+
+
+def v2_steps(session_id: str, key: str) -> Optional[List[Dict[str, Any]]]:
+    """A 2.0 workflow's steps as ``sync`` takes them (``[{id, name,
+    formula}]``), for a run; None if *key* isn't a 2.0 workflow here."""
+    from . import workflow_doc
+    found = _V2.get((session_id, key))
+    return None if found is None else workflow_doc.steps_decl(found["doc"])
+
+
+def _commit_v2(session_id: str, key: str, doc: Dict[str, Any],
+               store: Optional[Callable[[Any], str]] = None,
+               have: Iterable[str] = ()) -> Dict[str, Any]:
+    """``_commit`` for a 2.0 workflow: core told through the adapter, a step
+    renamed in the document renamed in core (it keeps its outputs)."""
+    from . import core2, workflow_doc
+    old = _V2.get((session_id, key))
+    renames: Dict[str, str] = {}
+    if old is not None:
+        before = {s["step_id"]: s.get("label") or s["step_id"] for s in old["doc"]["steps"]}
+        renames = {before[s["step_id"]]: s.get("label") or s["step_id"]
+                   for s in doc["steps"] if s["step_id"] in before}
+    shown = set(have)
+    steps = [{**s, "ref": s["name"] in shown} for s in workflow_doc.steps_decl(doc)]
+    got = core2.sync(session_id, key, steps, doc.get("resources") or {}, store=store, renames=renames)
+    entry = {"doc": doc, "version": (old["version"] if old else 0) + 1, "refused": got["refused"]}
+    _V2[(session_id, key)] = entry
+    out = _snapshot_v2(session_id, key)
+    if store is not None:
+        out["outputs"] = got["outputs"]
+    return out
+
+
+def _snapshot_v2(session_id: str, key: str) -> Dict[str, Any]:
+    """A 2.0 workflow as ``_snapshot`` answers: what core refused outright
+    (not Python) shown as an invalid step, as ``summary`` does for 1.x."""
+    from . import core2
+    entry = _V2[(session_id, key)]
+    snap = core2.snapshot(session_id, key) or {"steps": {}}
+    steps = dict(snap["steps"])
+    for name, problem in entry["refused"].items():
+        steps.setdefault(name, {"status": "invalid", "stale_reason": None, "problems": [problem],
+                                "view_key": _view_key("invalid", problem)})
+    return {"version": entry["version"], "workflow": entry["doc"], "steps": steps,
+            "groups": [], "engine": "2.0"}
+
+
 def _doc_of(session_id: str, key: str) -> Optional[Dict[str, Any]]:
     """The document of workflow *key*, live or put away; None if never opened."""
+    if (session_id, key) in _V2:
+        return _V2[(session_id, key)]["doc"]
     with _GUARD:
         s = _LIVE.get(session_id, {}).get(key)
     if s is not None:
@@ -784,6 +852,12 @@ def open_workflow(session_id: str, key: str, doc: Optional[Dict[str, Any]] = Non
             doc = workflow_doc.normal({**doc, "id": doc.get("id") or key})
         else:
             doc = _doc_of(session_id, key) or workflow_doc.new(key)
+        if _is_v2(doc):
+            return _commit_v2(session_id, key, doc, store, have)
+        if (session_id, key) in _V2:        # the same key, now a 1.x workflow
+            from . import core2
+            core2.close(session_id, key)
+            del _V2[(session_id, key)]
         return _commit(session_id, key, doc, store, have)
 
 
@@ -797,11 +871,16 @@ def edit_workflow(session_id: str, key: str, edits: List[Dict[str, Any]]) -> Dic
             raise workflow_doc.EditError(f"workflow {key!r} isn't open")
         if not edits:                    # nothing changed: where it stands, same version
             return snapshot(session_id, key)
-        return _commit(session_id, key, workflow_doc.apply(doc, edits))
+        doc = workflow_doc.apply(doc, edits)
+        if (session_id, key) in _V2:
+            return _commit_v2(session_id, key, doc)
+        return _commit(session_id, key, doc)
 
 
 def snapshot(session_id: str, key: str) -> Optional[Dict[str, Any]]:
     """Workflow *key* as the server has it, or None if it was never opened."""
+    if (session_id, key) in _V2:
+        return _snapshot_v2(session_id, key)
     doc = _doc_of(session_id, key)
     if doc is None:
         return None

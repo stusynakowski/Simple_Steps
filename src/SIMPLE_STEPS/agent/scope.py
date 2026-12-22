@@ -59,7 +59,8 @@ def tool_ids() -> List[str]:
 
     app = application.CURRENT
     if app is not None and app.tools:
-        ids = [t.id for t in app.tools]
+        # The agent works on 1.x: core 2.0's tools (core2.py) aren't in its catalog.
+        ids = [t.id for t in app.tools if getattr(t, "id", None) in DECLARED]
     else:
         ids = [i for i, t in DECLARED.items()
                if not str(getattr(t.fn, "__module__", "")).startswith("SIMPLE_STEPS")]

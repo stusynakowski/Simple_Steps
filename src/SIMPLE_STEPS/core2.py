@@ -57,8 +57,30 @@ _GUARD = threading.Lock()
 
 
 def _tools() -> list:
+    """The tools a 2.0 workflow may call: the App's (core 2.0's own may be
+    among them, ``App(tools=[…])``), then every declared one, a name once."""
+    from . import application
     from .catalog import _tools as app_tools
-    return list(app_tools())
+    app = application.CURRENT
+    out: dict[str, Any] = {}
+    for t in [*(app.tools if app else []), *app_tools()]:
+        out.setdefault(getattr(t, "name", None) or getattr(t, "id", None) or t.__name__, t)
+    return list(out.values())
+
+
+def _types() -> list:
+    """The resource types a 2.0 workflow may define: the App's."""
+    from . import application
+    return list(application.CURRENT.resource_types) if application.CURRENT else []
+
+
+def _loaded() -> dict | None:
+    """The ready-made resources a 2.0 workflow is given: the App's core 2.0 ones."""
+    from simple_steps_core.lang import Loaded
+    from . import application
+    app = application.CURRENT
+    got = {n: l for n, l in (app.loaded if app else {}).items() if isinstance(l, Loaded)}
+    return got or None
 
 
 def _live(session_id: str, key: str) -> _Live | None:
@@ -91,7 +113,7 @@ def _said(reply: dict[str, Any]) -> str:
 # ── open, read ──────────────────────────────────────────────────────────────
 
 def open_workflow(session_id: str, key: str, doc: dict[str, Any],
-                  tools: list | tuple | None = None, types: list | tuple = (),
+                  tools: list | tuple | None = None, types: list | tuple | None = None,
                   loaded: dict | None = None) -> dict[str, Any]:
     """Open *doc* (core 2.0's format) as workflow *key*: a new kernel, its
     resources defined, each step added in order, nothing run, all as core's
@@ -100,13 +122,15 @@ def open_workflow(session_id: str, key: str, doc: dict[str, Any],
     Python) is said under ``refused``, rather than failing the open.
     *tools*: the tools it may call; by default the app's declared ones (an
     example from ``simple_steps_core.examples`` brings its own). *types*,
-    *loaded*: its resource types and the ready-made resources it's given (the
-    app's own aren't wired yet)."""
+    *loaded*: its resource types and the ready-made resources it's given; by
+    default the App's."""
     from simple_steps_core.engine import Kernel
     if not is_v2(doc):
         raise ValueError("not a core 2.0 workflow (format_version 2, steps as name and "
                          "expression): open it with kernels.open_workflow")
-    k = Kernel(tools=_tools() if tools is None else list(tools), resources=list(types), loaded=loaded)
+    k = Kernel(tools=_tools() if tools is None else list(tools),
+               resources=_types() if types is None else list(types),
+               loaded=_loaded() if loaded is None else loaded)
     live = _Live(k, dict(doc), threading.Lock())
     refused: dict[str, str] = {}
     with live.lock:
@@ -258,12 +282,13 @@ def _store_outputs(live: _Live, names: list[str], store: Any) -> dict[str, str]:
 
 
 def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict | None = None,
-         store: Any = None, **opening: Any) -> dict[str, Any]:
+         store: Any = None, renames: dict[str, str] | None = None, **opening: Any) -> dict[str, Any]:
     """The frontend's ``/api/workflow/sync`` for a 2.0 workflow: its steps
     (``{name, formula, ref?}``, in order) made core's, with core's messages,
-    nothing run: a step gone removed, a new one added, a changed one set,
-    then the order. Answers as ``kernels.sync_only``: every step's state, refs
-    for outputs the UI has none for, and what core refused, by step.
+    nothing run: a renamed step renamed (*renames*, old name → new, so it
+    keeps its outputs), a step gone removed, a new one added, a changed one
+    set, then the order. Answers as ``kernels.sync_only``: every step's state,
+    refs for outputs the UI has none for, and what core refused, by step.
     *opening*: ``open_workflow``'s tools, types, loaded, the first time."""
     live = _live(session_id, key)
     if live is None:
@@ -273,6 +298,12 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
     else:
         refused = {}
         with live.lock:
+            for old, new in (renames or {}).items():
+                identity = _id(live, old)
+                if identity is not None and old != new:
+                    reply = _change(live, {"type": "RenameStep", "step": identity, "name": new})
+                    if reply["type"] == "Refused":
+                        refused[new] = _said(reply)
             want = [(str(s["name"]), _text(s.get("formula"))) for s in steps]
             names = {n for n, _ in want}
             snap = _ask(live, {"type": "Snapshot"})
@@ -308,10 +339,13 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
 
 
 def run_step(session_id: str, key: str, name: str, steps: list[dict[str, Any]],
-             resources: dict | None = None, store: Any = None, **opening: Any) -> tuple[str, dict[str, Any]]:
+             resources: dict | None = None, store: Any = None, force: bool = False,
+             **opening: Any) -> tuple[str, dict[str, Any]]:
     """The frontend's ``/api/run`` for a 2.0 workflow: its steps synced, step
-    *name* run with ``Run`` (what it reads first; synchronous, D70), each step
-    that ran stored as a ref. Answers as ``kernels`` does: the step's ref and
+    *name* run with ``Run`` (what it reads first; synchronous, D70), or with
+    *force* ("run again") ``Refresh``: the tool called again though nothing in
+    its recipe changed. Each step that ran stored as a ref. Answers as
+    ``kernels`` does: the step's ref and
     its metrics (rows, columns, failed cells and why, the steps' states, the
     other outputs). A step that can't run raises ValueError, saying why."""
     sync(session_id, key, steps, resources, store=None, **opening)
@@ -321,7 +355,10 @@ def run_step(session_id: str, key: str, name: str, steps: list[dict[str, Any]],
         identity = _id(live, name)
         if identity is None:
             raise ValueError(f"no step {name!r} in workflow {key!r}")
-        done = _ask(live, {"type": "Run", "target": identity})
+        done = (_change(live, {"type": "Refresh", "step": identity}) if force
+                else _ask(live, {"type": "Run", "target": identity}))
+        if done["type"] == "Refused":
+            raise ValueError(_said(done) or f"{name!r} can't run")
         after = {s["name"]: s["status"] for s in _ask(live, {"type": "Snapshot"})["steps"]}
         status = done["status"]
         if status["word"] == "invalid":

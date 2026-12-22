@@ -376,3 +376,57 @@ shows (M8's `view`), so it reads these first.
 **Ask:** either mark them in reference.md as coming with phase 6 ("pages of
 cells"), or build them; and have the probe check every name reference.md
 lists, so 54/54 means what it says.
+
+## At v2.0.0a1
+
+From the app, 2026-12-21, at `14682a0` (`v2.0.0a1`), by running it (the
+app's venv, Python 3.13; `examples.open("table-tools")`).
+
+### A1. Sections through the messages and the 2.0 file (M6, M8)
+
+The app's UI now says **section** (owner, 2026-12-21) and has a section
+menu; a 2.0 workflow reaches core only through `k.handle` and the D71 file,
+and neither carries sections, so the app shows none for a 2.0 file.
+
+**Ran, what works** (the Python API, M6's rules): `w.section("prep",
+first=, last=)` bumps the version (19 → 20); first after last refused;
+overlap refused (*"'checked' is already in section 'prep'; a step is in one
+section"*); a `MoveStep` to its own place keeps membership (decided change
+1); a `RenameStep` keeps it; an `AddStep` inside joins;
+`w.sections["prep"].run()` runs only its steps, saying an unrun input
+outside it (D7, the app's C54). `k.save` writes `sections`.
+
+**Ran, what's missing:**
+
+- `k.handle({"type": "Section", …})` → `MessageError: no public message
+  'Section'` (likewise any section message): no way to make, remove or
+  rename one.
+- `Snapshot` → `SnapshotOf` has `contract, resources, steps, version`: no
+  sections, so after a section is made the app can't read it back.
+- `Run` with a section's name → `Refused` H1 *"no step with id 'prep'"*:
+  no way to run a section.
+- `examples.saved(name)`, the D71 file (`format_version, core, id, name,
+  meta, steps`): no `sections`, so a saved 2.0 workflow loses them.
+
+**Ask** (names are the owner's; proposed): three edit messages on a version,
+`SetSection {name, first, last}` (a name again replaces it), `RemoveSection
+{name}`, `RenameSection {name, new}`; `Run` taking a section
+(`{"target": …, "section": true}` or `RunSection {name}`), answering every
+member's status as `Done.statuses`; `SnapshotOf.sections` = `[{name,
+steps: [ids], status, needs_run}]` in order (the `SectionStatus` the Python
+API already has); and the D71 file's `sections: {name: [step names]}`,
+read back on open. Done when the app's adapter can make, read, run and save
+a section with messages only.
+
+### A2. `RenameStep` leaves its readers' text naming the old step (M7)
+
+**Ran:** `doubled` reads `wf["numbers"]` and has run; `RenameStep` `numbers`
+→ `nums` answers `Done`. `doubled`'s `written` is still
+`slow_double[mod.map()](wf["numbers"], delay_ms=0)`, its status `stale`,
+*"the step changed"*; a `Run` completes with the same values (core follows
+the reader by id). So the text shows a name the workflow no longer has, and
+a reader is stale though nothing it computes changed.
+
+**Ask:** as M7 asked, rewrite the picks that read the step (`wf["numbers"]`
+→ `wf["nums"]`) in the same change, with the reader still `completed`. The
+app then sends a rename alone, and the grid shows no re-run.
