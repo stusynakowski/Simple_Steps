@@ -846,63 +846,105 @@
   text-overflow: ellipsis;
   transition: background 0.1s ease;
 }
-/* The table menu (owner, 2026-11-25): one chip, the table-eye icon, lit on
-   hover and while editing or modifying. It opens to two tabs: the
-   table's modes, and its analytics. */
-.data-head .data-head-right { gap: 2px; }
+/* The data header's right side (owner, 2026-12-21, dev_plan/143 §0): the
+   Inspect ↔ Edit/Modify toggle, then Analytics behind ⋮. */
+.data-head .data-head-right { gap: 4px; }
+.data-head-toggle-modes {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.data-mode-wrap { display: inline-flex; }
+.data-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: #999;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.data-mode:hover:not(:disabled) { color: #ddd; }
+.data-mode.on { color: #fff; background: rgba(255, 255, 255, 0.14); }
+.data-mode:disabled { opacity: 0.4; cursor: not-allowed; }
 .data-head .data-head-mode {
   display: inline-flex;
   align-items: center;
-  gap: 0;
   height: 28px;
-  padding: 0 1px 0 5px;
+  padding: 0 4px;
   border-radius: 4px;
   color: #aaa;
   transition: background 0.12s ease, color 0.12s ease;
 }
 .data-head .data-head-mode:hover { color: #ddd; background: rgba(255, 255, 255, 0.07); }
-.data-head .data-head-mode.on,
 .data-head .data-head-mode.active { color: #fff; background: rgba(255, 255, 255, 0.1); }
-/* Edit: the empty cell takes typing, as a spreadsheet cell does. */
-.grid-cell .cell-input {
+/* Edit on entered data (dev_plan/143 §0.1): the data editor, a plain sheet
+   whose cells and column names take typing; + adds, × (on hover) removes. */
+.data-editor { overflow: auto; font-size: 0.8rem; color: #222; }
+.data-editor table { border-collapse: collapse; }
+.data-editor th, .data-editor td {
+  position: relative;
+  height: 24px;
+  padding: 0;
+  border-right: 1px solid var(--grid-line, #e6e6e6);
+  border-bottom: 1px solid var(--grid-line, #e6e6e6);
+}
+.data-editor thead th { background: #f3f3f3; border-bottom-color: #c4c4c4; }
+.data-editor .de-corner, .data-editor .de-index {
+  width: 36px;
+  min-width: 36px;
+  background: #f3f3f3;
+  color: #888;
+  font-weight: 400;
+  text-align: center;
+}
+.data-editor input {
   width: 100%;
+  min-width: 90px;
+  height: 24px;
   box-sizing: border-box;
+  padding: 0 6px;
   border: none;
-  outline: 2px solid #4ea1ff;
-  outline-offset: -2px;
-  padding: 0 4px;
-  font: inherit;
-  background: #fff;
+  background: transparent;
   color: inherit;
+  font: inherit;
 }
-.data-analytics { background: #1e1e1e; line-height: normal; border-radius: 4px; max-width: 420px; }
-.data-menu-tabs {
-  display: flex;
-  gap: 2px;
-  margin-bottom: 6px;
-  padding: 2px;
-  border-radius: 5px;
-  background: #f0f1f3;
-}
-.data-menu-tab {
-  flex: 1;
+.data-editor .de-head-input { font-weight: 700; padding-right: 20px; }
+.data-editor input:focus { outline: 2px solid #4ea1ff; outline-offset: -2px; background: #fff; }
+.data-editor .de-x, .data-editor .de-add {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: 3px;
   background: none;
-  color: #666;
-  font: inherit;
-  font-size: 12px;
+  color: #888;
   cursor: pointer;
 }
-.data-menu-tab:hover { color: #222; }
-.data-menu-tab.on { background: #fff; color: #1a73e8; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
-.data-menu-modes { margin: 0 -4px; }
+.data-editor .de-x {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  opacity: 0;
+}
+.data-editor th:hover .de-x:not(:disabled), .data-editor td:hover .de-x { opacity: 1; }
+.data-editor .de-index:hover .de-index-n { visibility: hidden; }
+.data-editor .de-index .de-x { left: 9px; right: auto; }
+.data-editor .de-x:hover, .data-editor .de-add:hover { color: #111; background: rgba(0, 0, 0, 0.07); }
+.data-editor .de-add-col, .data-editor .de-add-row { width: 28px; text-align: center; background: #fafafa; }
+.data-editor .de-filler { border-right: none; background: #fafafa; }
+.data-analytics { background: #1e1e1e; line-height: normal; border-radius: 4px; max-width: 420px; }
 
 /* wf["step"] in the bar's middle, open or folded: lit on hover, blue while
    the whole table is selected (owner, 2026-11-25). */

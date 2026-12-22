@@ -458,3 +458,37 @@
   font-size: 0.66rem;
   line-height: 1.5;
 }
+
+/* ── The strip: the same editor over a function's column, in the table's
+   Modify (dev_plan/143 §2.9): function · applied to · reads ───────────── */
+
+.te-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-height: 30px;
+  padding: 3px 8px;
+  background: #f6f8fa;
+  border-bottom: 1px solid #c4c4c4;
+  color: #111;
+  font-size: 0.75rem;
+}
+.te-strip-part { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.te-strip-label { color: #777; font-size: 0.68rem; text-transform: lowercase; white-space: nowrap; }
+.te-strip-select {
+  max-width: 180px;
+  height: 22px;
+  padding: 0 4px;
+  font: inherit;
+  font-weight: 600;
+  background: #fff;
+  color: #111;
+  border: 1px solid #c5ccd3;
+  border-radius: 3px;
+}
+.te-strip-select:focus { outline: none; border-color: #4ea1ff; box-shadow: 0 0 0 1px #4ea1ff33; }
+.te-strip-sep { color: #aaa; }
+.te-strip-note { color: #666; }
+.te-strip-problem { display: inline-flex; margin-left: auto; color: #b26a00; }
+.te-strip-problem.te-error { color: #c62828; }

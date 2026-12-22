@@ -110,10 +110,17 @@ interface Props {
   problems?: string[];
   /** Which column core gives each parameter (the step's view). */
   bindings?: Bindings;
+  /**
+   * How it is drawn: the Formula panel, or the strip over a function's column
+   * in the table's Modify (dev_plan/143 §2.9): function · applied to · reads.
+   * One editor, two views (143 §0.3 Q12): the same parse, the same write.
+   */
+  view?: 'panel' | 'strip';
 }
 
 export default function ToolEditor({
   formula, availableOperations, previousSteps, resources = {}, onDefineResource, onChange, problems, bindings,
+  view = 'panel',
 }: Props) {
   const [parts, setParts] = useState<FormulaParts | null>(null);
   /** The committed formula is valid but isn't a tool call (a literal, a legacy formula). */
@@ -266,6 +273,66 @@ export default function ToolEditor({
   // Red: the formula can't be read. Amber: what core found, or an edit not in the formula yet.
   const problemList = warning ? [warning] : problems ?? [];
 
+  if (view === 'strip') {
+    // The shape verbs core offers, the one written (or auto) first.
+    const verbs = Object.values(catalog).filter((m) => m.class === 'shape').map((m) => m.name);
+    const shapeNow = parts?.modifiers?.find((m) => isShape(m.kind))?.kind ?? AUTO;
+    const editable = !!parts && !isCombine && !noTool && !frozen;
+    return (
+      <div className="te-strip" role="toolbar" aria-label="The step's function" data-testid="function-strip"
+        onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+        {editable ? (
+          <>
+            <label className="te-strip-part" title={op?.description}>
+              <span className="te-strip-label">function</span>
+              <select className="te-strip-select" value={parts!.tool} onChange={(e) => chooseTool(e.target.value)}>
+                {!op && <option value={parts!.tool}>{parts!.tool}</option>}
+                {groupByCategory(tools).map(([category, ops]) => (
+                  <optgroup key={category} label={category}>
+                    {ops.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <span className="te-strip-sep" aria-hidden>·</span>
+            <label className="te-strip-part" title={resolved ? `auto: ${resolved.kind}, ${resolved.why}` : 'How the function is applied to what it reads'}>
+              <span className="te-strip-label">applied to</span>
+              <select className="te-strip-select" value={shapeNow}
+                onChange={(e) => { void write(withChosenVerb(parts!, e.target.value, catalog)); }}>
+                <option value={AUTO}>{resolved ? `auto: ${appliedInWords(resolved.kind)}` : 'auto'}</option>
+                {verbs.filter((v) => v !== AUTO).map((v) => <option key={v} value={v}>{appliedInWords(v)}</option>)}
+                {shapeNow !== AUTO && !verbs.includes(shapeNow) && <option value={shapeNow}>{shapeNow}</option>}
+              </select>
+            </label>
+            <span className="te-strip-sep" aria-hidden>·</span>
+            <label className="te-strip-part" title="The step it reads">
+              <span className="te-strip-label">reads</span>
+              <select className="te-strip-select" value={parts!.input ?? ''}
+                onChange={(e) => { void write({ ...parts!, input: e.target.value || null }); }}>
+                <option value="">nothing (a source)</option>
+                {previousSteps.map((s) => <option key={s.id} value={s.label}>{`wf["${s.label}"]`}</option>)}
+                {parts!.input && !previousSteps.some((s) => s.label === parts!.input) && (
+                  <option value={parts!.input}>{`wf["${parts!.input}"]`}</option>
+                )}
+              </select>
+            </label>
+          </>
+        ) : (
+          <span className="te-strip-note">
+            {frozen ? 'The expression doesn\u2019t parse: fix it in the formula bar.'
+              : isCombine ? 'A step of several inputs: change it in the formula bar.'
+                : 'Not a function call: change it in the formula bar.'}
+          </span>
+        )}
+        {problemList.length > 0 && (
+          <span className={`te-strip-problem${frozen ? ' te-error' : ''}`} role="status" title={problemList.join('\n')}>
+            <SymbolIcon name={frozen ? 'error' : 'warning'} size={14} />
+          </span>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={`tool-editor${mapped ? ' te-mapped' : ''}`} ref={root} onClick={(e) => e.stopPropagation()}>
       {/* The panel's tabs: the Formula, and any card the tool or a resource brings. */}
@@ -412,6 +479,13 @@ export default function ToolEditor({
 }
 
 /** Whether the Modifiers section is open: per browser, open unless minimized. */
+/** A shape verb in words, for the strip's "applied to" (dev_plan/143 §0.1). */
+const APPLIED: Record<string, string> = {
+  map: 'every row (map)', filter: 'keep rows (filter)', table: 'the whole table (table)',
+  collapse: 'rows combined (collapse)', expand: 'one row to many (expand)', source: 'nothing: a source',
+};
+function appliedInWords(verb: string): string { return APPLIED[verb] ?? verb; }
+
 function useModifiersOpen(): [boolean, () => void] {
   const KEY = 'simple-steps.formula-panel.modifiers-open';
   const [open, setOpen] = useState<boolean>(() => {

@@ -4,7 +4,9 @@ import type { Step, StepRow } from '../types/models';
 import type { OperationDefinition, ResourceDeclaration } from '../services/api';
 import type { ProgressEvent } from '../services/api';
 import DataOutputGrid from './DataOutputGrid';
-import type { TableMode } from './DataOutputGrid';
+import type { EditKind } from './DataOutputGrid';
+import DataEditor from './DataEditor';
+import { SEED, enteredExpression, type EnteredData } from '../utils/enteredData';
 import StepToolbar from './StepToolbar';
 import type { FormulaSummary } from './FormulaEditor';
 import { placePick, stepRef } from '../utils/selection';
@@ -329,38 +331,48 @@ export default function OperationColumn({
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
-  // ── The table's mode (owner, 2026-11-25) ─────────────────────────────────
-  // View looks; Edit types into an empty step's cell; Modify changes the
-  // formula of a step that has one. Each writes only the step's formula.
-  const [tableMode, setTableMode] = useState<TableMode>('view');
+  // ── The table's toggle (owner, 2026-12-21, dev_plan/143 §0.3) ──────────
+  // Inspect ↔ Edit on an empty step, Inspect ↔ Modify on a function's step.
+  // Either way only the step's one expression changes. The formula bar is
+  // always editable; the toggle governs the table only.
+  const [editing, setEditing] = useState(false);
   const hasFormula = !!(step.formula || step.operation || '').trim();
-  const modeBlocked: Partial<Record<TableMode, string>> = {
-    ...(isLocked ? { edit: 'locked', modify: 'locked' } : {}),
-    ...(!isLocked && hasFormula ? { edit: 'empty steps only' } : {}),
-    ...(!isLocked && !hasFormula ? { modify: 'no formula yet' } : {}),
-  };
-  const shownMode: TableMode = modeBlocked[tableMode] ? 'view' : tableMode;
+  // Entered data (143 §0.1): `to_rows[mod.source()](data={col: [...]})`, read
+  // from the expression by core's parser, so the editor shows what it says.
+  const [entered, setEntered] = useState<EnteredData | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const f = (step.formula || '').trim();
+    (/^=?\s*to_rows\s*\[/.test(f) ? parseFormula(f) : Promise.resolve(null)).then((p) => {
+      if (cancelled) return;
+      const data = p?.isValid && p.parts?.tool === 'to_rows' && !p.parts.input ? p.parts.arguments.data : undefined;
+      const isTable = !!data && typeof data === 'object' && !Array.isArray(data)
+        && Object.values(data as object).every(Array.isArray);
+      setEntered(isTable ? data as EnteredData : null);
+    }).catch(() => { if (!cancelled) setEntered(null); });
+    return () => { cancelled = true; };
+  }, [step.formula]);
+  const editKind: EditKind = !hasFormula || entered ? 'edit' : 'modify';
+  // Modify only a valid expression (143 §0.3): one that doesn't parse is fixed in the formula bar first.
+  const editBlocked = isLocked ? 'locked'
+    : editKind === 'modify' && step.coreState === 'invalid' ? 'fix the expression in the formula bar first'
+      : undefined;
+  const shownEditing = editing && !editBlocked;
 
-  /** Modify: the formula bar takes the caret (Monaco's own input, else the fallback textarea). */
-  const focusFormulaBar = () => {
-    const monaco = columnRef.current?.querySelector<HTMLElement>('.step-formula-field .monaco-editor textarea');
-    (monaco ?? formulaBarRef.current)?.focus();
-  };
-  const chooseTableMode = (mode: TableMode) => {
-    setTableMode(mode);
-    if (mode === 'modify') focusFormulaBar();
-  };
-
-  /** Edit: a typed value becomes the step's formula (`=7`, `="a"`); `=…` is a formula as typed. Enter stages it. */
-  const writeCell = (text: string) => {
-    const t = text.trim();
-    const formula = t.startsWith('=') ? t
-      : /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(t) ? `=${t}`
-      : /^(true|false)$/i.test(t) ? `=${t[0].toUpperCase()}${t.slice(1).toLowerCase()}`
-      : `=${JSON.stringify(t)}`;
+  // Each edit of entered data is the step's expression, staged; leaving Edit runs it once.
+  const editedSinceRun = useRef(false);
+  const writeExpression = (formula: string) => {
     writeFormulaBar(formula);
-    setTableMode('view');
+    editedSinceRun.current = true;
     setTimeout(() => onDeclare?.(), 0);
+  };
+  const writeEntered = (data: EnteredData) => writeExpression(enteredExpression(data));
+  const toggleEditing = (on: boolean) => {
+    setEditing(on);
+    if (!on && editedSinceRun.current) {
+      editedSinceRun.current = false;
+      setTimeout(() => onRun(step.id), 0);
+    }
   };
 
   const handleReferencePick = (sourceStep: string, pick: GridPick) => {
@@ -916,10 +928,31 @@ export default function OperationColumn({
                         formula={step.formula}
                         // Analytics describes the result, so it folds open from the data's header (owner, 2026-11-24).
                         analytics={<StepOverview step={step} availableOperations={availableOperations} />}
-                        mode={shownMode}
-                        onModeChange={chooseTableMode}
-                        modeBlocked={modeBlocked}
-                        onWriteCell={writeCell}
+                        editing={shownEditing}
+                        onEditingChange={toggleEditing}
+                        editKind={editKind}
+                        editBlocked={editBlocked}
+                        // Modify: the function's strip over the column, the Formula panel's parts drawn compactly.
+                        editBar={editKind === 'modify' && (
+                          <ToolEditor
+                            view="strip"
+                            formula={savedFormula}
+                            availableOperations={availableOperations}
+                            previousSteps={previousSteps}
+                            resources={resources as Record<string, ResourceDeclaration> | undefined}
+                            problems={step.problems}
+                            bindings={step.bindings}
+                            onChange={(formula, parsed) => handleFormulaUpdate(step.id, formula, parsed)}
+                          />
+                        )}
+                        editor={editKind === 'edit' && (
+                          <DataEditor
+                            data={entered ?? SEED}
+                            onChange={writeEntered}
+                            // An empty step: `=…` typed into its cell is a formula, as before.
+                            onFormula={entered ? undefined : (f) => { writeExpression(f); toggleEditing(false); }}
+                          />
+                        )}
                       />
                     </div>
                   </div>

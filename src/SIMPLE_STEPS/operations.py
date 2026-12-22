@@ -15,20 +15,23 @@ def load_csv(filepath: str) -> pd.DataFrame:
 
 
 @simple_step_tool(name="To Rows", category="Data Sources", operation_type="source", id="to_rows")
-def to_rows(data: str = '{"column1": ["a", "b", "c"]}') -> pd.DataFrame:
+def to_rows(data: dict | list | str = '{"column1": ["a", "b", "c"]}') -> pd.DataFrame:
     """
-    Expand inline data into rows. Accepts a JSON string — a list, an object
-    with column→values, or a list of records.
+    Inline data as rows: a dict of column → values, a list of records, a
+    list, or the same as a JSON string. The data table's Edit writes the
+    dict form (dev_plan/143 §0.1, 135 E3), one step, one expression.
 
     Examples:
+        =to_rows[mod.source()](data={"name": ["alice", "bob"], "score": [85, 92]})
+        =to_rows[mod.source()](data=[{"name": "alice", "score": 85}])
         =to_rows(data='[1, 2, 3]')
-        =to_rows(data='{"name": ["alice", "bob"], "score": [85, 92]}')
-        =to_rows(data='[{"name": "alice", "score": 85}, {"name": "bob", "score": 92}]')
     """
-    if not data or not data.strip():
-        raise ValueError("data is required — provide a JSON object or array of objects")
-
-    parsed = json.loads(data)
+    if isinstance(data, str):
+        if not data.strip():
+            raise ValueError("data is required — provide a JSON object or array of objects")
+        parsed = json.loads(data)
+    else:
+        parsed = data
 
     if isinstance(parsed, dict):
         # {"col": [values]} → DataFrame

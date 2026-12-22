@@ -74,10 +74,77 @@ For a function's output, the edits people make most (from Excel's habits):
   is Excel's fill-down, done once in the expression rather than copied cell
   by cell.
 
+**From the owner's review of the mock-up (2026-12-21):**
+
+- **Entered data in Edit:** clicking any cell edits it, and the headers are
+  editable. The **+ row** and **+** column controls stay as they are.
+- **A function's output in Edit:** its cells are never typed into. You
+  change the expression at the top. The formula bar becomes editable, and a
+  few small tools sit around the grid, over the column: the function, how
+  it's applied (every row `map`, keep rows `filter`, one row), and what it
+  reads. Its header names the column (`mod.name`). A separate pop-up
+  formula editor was too busy and is gone.
+- **Inspect:** selecting cells, rows (from `#`) and columns (from their
+  headers) works as before.
+
 This is rule E0 ([135 §0](./135-cell-editing-rules.md)) seen from the
 user's side: entered data is edited as data, and computed data is edited
 through what computed it. Both end in the formula bar, which always shows
 the expression the edit wrote.
+
+### 0.3 What the toggle governs (owner, 2026-12-21)
+
+> "this is for the data only which when modifying or editing will always
+> modify the function … the formula is always editable … i want the
+> editing/modifying mode features to only be present when the toggle is
+> set … i like it as two views … a modify operation only for steps that
+> have a valid expression … inspection is mainly just for quick overview
+> and outside analysis"
+
+- **The toggle is about the data table only.** The formula bar is always
+  editable, whatever the toggle says. Any edit made in the table still
+  rewrites the step's expression.
+- **Inspect** is for a quick overview, and for analysis on the side
+  (Analytics `⋮`). No editing controls show.
+- **Edit/Modify controls appear only when the toggle is set**: typing into
+  cells, editable headers, + row, + column, paste, and the three-part
+  toolbar over a function's column. In Inspect none of them are drawn.
+- **Two views, one implementation:** the toolbar over the column and the
+  `fx` formula panel both stay, on the same parts.
+- **Modify is offered only for a step with a valid expression.** It is for
+  adjusting a working expression until its output is what the user wants
+  (a different function, how it's applied, what it reads). A step whose
+  expression isn't valid yet is fixed in the formula bar first.
+
+Read from the owner's words, to confirm: the toggle's second state is
+**Edit** on entered data (and on an empty step) and **Modify** on a
+function's step. On a function's step whose expression isn't valid it is
+greyed out, saying why (as `modeBlocked` does today: "no formula yet").
+**Confirmed by the owner, 2026-12-22.**
+
+**Built 2026-12-22 (branch `function-data-ui`, first slice):**
+- The View / Edit values / Modify formula menu is gone. The data header
+  carries a two-state toggle, **Inspect ↔ Edit** on an empty step and
+  **Inspect ↔ Modify** on a function's step. It is greyed out, with the
+  reason, when the step is locked or core says its expression is
+  `invalid`. **Analytics** sits alone behind **⋮** (`more_vert`).
+- On Modify, **the function strip** sits over the table: *function ·
+  applied to · reads*. It is `ToolEditor` with `view="strip"`: the same
+  parse, the same `write`, the same tool list and `withChosenVerb`, so
+  there is one editor with two views (Q12). A step that isn't a single
+  tool call (a value, a copy, a pick, several inputs, or one that doesn't
+  parse) gets a note pointing to the formula bar instead.
+- **Edit on entered data, built the same day.** Entered data is
+  `to_rows[mod.source()](data={col: [...]})`. `to_rows` now also takes the
+  dict itself, so 135 E3's `table` tool isn't a second tool. Run against
+  core 2.0: it gives typed columns, a blank cell comes back absent, and
+  columns of unequal length fail, so the editor pads them. `DataEditor`
+  replaces the grid while Edit is on: cells and column names take typing,
+  + adds a row or a column, and × on hover removes one. Each change
+  rewrites the expression and stages it; switching back to Inspect runs the
+  step once. An empty step starts as one blank cell, and `=…` typed there
+  is still a formula (this replaces `CellInput`). **Still to do:** paste,
+  undo, and per-type cell editors.
 
 ### 0.2 The yardstick: Streamlit's data editor (owner, 2026-12-21)
 
@@ -111,6 +178,10 @@ the data in the script and the grid sends back a diff. Here the expression
 is the script: a grid edit is a diff (`edited_rows`, `added_rows`,
 `deleted_rows`) applied to the literal's `data={…}` in the expression,
 which is then staged as any edit is. That keeps E0 and one expression.
+
+**A clickable mock-up** of §0–§0.2, outside the app:
+[Simple Steps Table Editor](https://claude.ai/artifact/Y9dmsHmaob3MUY1ybR1Mc4)
+(2026-12-21). Its formula notation for picks is illustrative.
 
 **Adopt or build (§4 Q10).** Glide Data Grid is a React component under the
 MIT licence. Adopting it would bring keyboard handling, copy and paste,
@@ -221,6 +292,24 @@ covers it. **Missing** has no plan yet; these are the gaps.
 | Copy the pick text | **Missing** | for pasting into another formula |
 | **Create a new step from the selection** | **Missing** | §0. The new step's expression is the pick, e.g. `=wf["s"][0:10]`, inserted after this step |
 
+**Header selection selects data, and names do the referencing (owner,
+2026-12-22).** Selecting a column or a row from its header selects only the
+cells that hold data, never the header itself. A header is referred to by its
+name in the binding (`wf["p"]["temp"]`, `wf["p"][3]`), which settles which
+column is meant (the ambiguity in 133 N4 / 130). Renaming is a modifier, so it
+is written into the expression like everything else. Run at `v2.0.0a2`, through
+`Check`:
+
+| Rename | Written | Check |
+|---|---|---|
+| this step's output column | `extract_json[mod.map(), mod.output.rename("val")](cell=wf["p"]["j"], path="a")` | staged |
+| another step's columns | `core.rename[mod.calls.once()](table=wf["p"], to={"j": "json"})` | staged |
+| as a table-verb shorthand | `core.take[mod.rename(to={…})](…)` | refused: "rename takes columns, not 'to'" |
+
+**Rows: decided (owner, 2026-12-22).** Core gets no row names. A row keeps
+its id and its index, as now (130 R1). To label rows, the user adds a column
+that identifies them, an ordinary data column. No ask of core.
+
 ### 2.3 Analytics (the ⋮ popover)
 
 Isolated: it reads the step's data and changes nothing (§0).
@@ -296,6 +385,36 @@ stays is §4 Q8.
 
 ---
 
+## 2.9 The mock-up against the app: one home for each piece
+
+The [mock-up](https://claude.ai/artifact/Y9dmsHmaob3MUY1ybR1Mc4) was built
+apart from the app, so some of its pieces duplicate what the app already
+has. Read against `DataOutputGrid.tsx`, `OperationColumn.tsx` and
+`ToolEditor.tsx` on 2026-12-21. **Keep** means the app already does it;
+**Change** means the app has it differently; **New** means nothing in the
+app does it.
+
+| Piece | The app today | The mock-up | Path |
+|---|---|---|---|
+| Select a column from its header; a row from its `#` | Yes, with drag across headers or `#` cells | Yes, with Shift-click | **Keep** the app's (owner: header selects the whole column, `#` the whole row) |
+| `#` header | Selects the `#` column | Selects the whole table | **Keep** the app's; `wf["step"]` already selects the whole table |
+| Mode switch | A menu on the data header: View / Edit values / Modify formula | A two-state toggle: Inspect / Edit | **Change**: two states, as a toggle (§0) |
+| Edit: typing into cells | Only the empty step's one cell (`CellInput`) | Any cell of entered data, Enter/Tab to move on | **Change**: grow `CellInput` to every literal cell (needs 135 E3's literal table) |
+| Edit: headers, + row, + column, paste, undo | No | Yes | **New** (owner likes + row / + column) |
+| A function's output in Edit | "Modify formula" focuses the formula bar | Cells refused; formula bar editable; a toolbar over the column | **Change**: "Modify" becomes Edit on a function's step |
+| **The three-part toolbar**: function · applied to · reads | The formula panel (`fx`, `ToolEditor`): Tool + Modifiers ┆ Arguments, below the formula bar | A one-line strip over the column | **Change, not new**: the same three parts as the formula panel, shown compactly over the column. It must reuse `ToolEditor`'s parts (`partsForTool`, `explicitModifiers`, the verbs), so there is one editor with two views, not two editors (owner likes it) |
+| Formula bar | Always editable | Editable only in Edit, on a function's step | **Keep** the app's: always editable (Q11) |
+| Selection tab | Opens the selection inspector (pull off, expand; Inputs/Outputs placeholders) | Opens a popover: pick, summary, Copy, New step | **Change**: put the pick, summary, Copy and New step *inside* the existing inspector, not in a second popover |
+| Analytics `⋮` | No | Search, sort, column profile | **New** |
+| "Needs run" after an input changes | Yes (staleness from core) | Imitated | **Keep** the app's |
+| Edits since the last run (`edited_rows` …) | No | Shown under the formula | Mock-up only: it shows the model. The formula itself is what changes |
+
+**What this untangles.** Three things in the mock-up are already the
+app's, just drawn differently: the selection inspector, the formula panel,
+and the formula bar. The work is to give them new places and shapes, not
+to build them twice. What is truly new is small: full editing of entered
+data (cells, headers, rows, columns, paste, undo), and Analytics.
+
 ## 3. What to look into first
 
 Ordered by how much each makes the table feel like a spreadsheet, against
@@ -320,6 +439,108 @@ already returns.
 
 ---
 
+## 3.5 Modify: Excel's habits, each one an edit of the expression (owner, 2026-12-22)
+
+> "think of the capabilities when you apply a function in excel but you
+> want to modify (change the function itself, change how it's
+> orchestrated) … note all of this will modify the expression we write,
+> it's just a different way to edit the expression … think hidden subtle
+> extensions the user would intuitively get"
+
+**The rule.** Every Modify gesture writes the step's one expression and
+nothing else, and the formula bar shows what it wrote. A gesture that can't
+be written as a change to the expression isn't a Modify gesture. It becomes
+a new step or a condition, and the UI says so in words. **Inspect's
+selection looks; Modify's selection changes.** In Modify, a click picks a
+*part of the expression* (the function, an argument, a reference, how it's
+applied), and its popover offers only what fits that part. Every modifier
+and setting stays in the `fx` panel.
+
+### 3.5.1 Excel → here
+
+| Excel | Here: the expression it writes | Status |
+|---|---|---|
+| Swap the function, keep the parentheses | the tool, with the same arguments | strip: built, but drops the arguments (§3.5.2 A1) |
+| Function Arguments dialog | `fx` panel | built; no result preview |
+| Coloured reference boxes; drag or resize one | the pick: `wf["p"][0:3]` → `[0:5]` | boxes built (R3); dragging missing |
+| `$A$1` ↔ `A1` (F4) | each row's own value `wf["p"]["c"]` ↔ the same for every row | explained in the panel; no toggle |
+| Fill down / calculated column | `mod.map()`, one expression for the column | per-row gesture missing |
+| `IFERROR(…, d)` | `mod.try_except(default=d)` | core has it; no shortcut |
+| `FILTER` / `SORT` / `UNIQUE` (spill) | `filter`, `sort`, `distinct`, `expand` | core has them |
+| `SUMIFS`, subtotal, pivot | `collapse(by=…)` | core has it |
+| What-if Data Table | `sweep` | core has it |
+| Evaluate Formula / F9 | the call behind a cell, from `GetCell`'s `sources` | missing; core is ready (§3.5.3) |
+| Paste values | `to_rows[mod.source()](data={…the results…})` | missing; cheap now |
+| Exception in a calculated column | not one expression: a condition or a new step | say so |
+
+### 3.5.2 The subtle extensions people will expect without being told
+
+**A. Swapping the function**
+1. **Keep every argument the new tool also takes** (by name), and say which
+   were dropped. Today `partsForTool` drops them all.
+2. **The column keeps its name.** Core names a per-row output after the
+   step, not the tool (run 2026-12-22: `to_f` → `label`, still `f`), so
+   steps that read it don't break. Keep it that way. Never name an output
+   after the tool.
+3. **Tools that fit come first:** the selected column's type, recently used.
+   A searchable picker, not a long list.
+4. **Preview before committing:** the new values ghosted in the column.
+   Enter keeps them; Esc goes back.
+
+**B. Applying it to the column (the calculated column)**
+5. **Change an argument on one row, see that row, then fill:** "Apply to
+   every row" writes it into the one expression.
+6. **Double-click a computed cell to open its call**, as Excel does.
+7. **The fill handle:** dragging the selection box's corner down a function's
+   column means `map`.
+8. **One row differs:** say it can't be one expression, and offer "keep rows
+   where…" or a new step.
+
+**C. References**
+9. **Hovering an argument lights up its column** in the step it reads, and
+   the other way round.
+10. **The F4-style toggle cycles** each row's own value → the same for every
+    row → one cell.
+11. **Renaming a column in entered data rewrites `wf["d"]["old"]`** in the
+    steps that read it, as Excel renames a Table's structured references.
+    Removing a column that's read says which steps read it first.
+    (Renaming a step already does this: TEST-UI-004.)
+
+**D. The data editor's keyboard habits**
+12. Enter moves down; Enter on the last row adds a row; Tab moves right;
+    arrows move; typing on a selected cell replaces it; Delete clears it.
+13. Insert a row above or below and a column left or right, not only at the
+    end.
+14. A column keeps its type: a word typed into a number column is flagged,
+    not silently turned into text.
+
+**E. Safety**
+15. **Undo and redo** of every expression change. Core has `Undo` / `Redo`.
+    Run 2026-12-22: an `Undo` after `SetExpression` left the step out of
+    the snapshot, so check what it undoes before relying on it.
+16. **Downstream steps show stale** after a Modify, and one run brings them
+    up to date.
+17. **A failed cell offers "if it fails, use…"** (`try_except`).
+
+### 3.5.3 What core 2.0 gives, run 2026-12-22
+
+- `GetCell(step, row, column)` → `value`, `state`, `why`, and `sources`
+  (`["p[1].temp_c"]`). With the expression's arguments, that is the cell's
+  call. No core change is needed for "the call behind a cell".
+- **A per-row step binds its arguments to columns:**
+  `to_f[mod.map()](temp_c=wf["p"]["temp_c"])`. The 1.x form,
+  `to_f[mod.map()](wf["p"])` (a step it "runs over"), is **invalid** in 2.0
+  (RP2: "goes over rows, and no argument gives them").
+- **Blocker: the app's parser (`/api/parse_formula`) refuses valid 2.0
+  per-row formulas.** `extract_json[mod.map()](cell=wf["p"]["j"], path="a")`
+  → "pass the data to apply it to, or a step reference to wire it". So the
+  `fx` panel freezes on 2.0 per-row steps, and the strip's *reads* writes the
+  1.x `input`. Every Modify gesture above needs the step editor on 2.0's
+  parts: arguments bound to picks, no "runs over" (142 A4: the step editor
+  writes brackets for a step).
+
+---
+
 ## 4. Questions
 
 | # | Question | Answer |
@@ -334,3 +555,5 @@ already returns.
 | Q8 | 131's explore widgets can also be made steps. Keep that, given Analytics never changes the workflow? | Open |
 | Q9 | Where does "create a new step" put it: right after this step, or at the end? | Leaning: right after, named from the selection |
 | Q10 | Adopt Glide Data Grid (what Streamlit's editor uses), or grow our grid to the same level? | Open: a spike first (§0.2) |
+| Q11 | Is the formula bar editable only in Edit, or always (as today)? | **Decided:** always editable. The toggle governs the data table only (§0.3) |
+| Q12 | The three-part toolbar over a function's column, and the `fx` formula panel: keep both views, or let the toolbar replace the panel for the common case? | **Decided:** two views, one implementation (§0.3) |

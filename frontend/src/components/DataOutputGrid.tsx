@@ -17,7 +17,8 @@ import type { SymbolName } from './SymbolIcon';
 import './OperationColumn.css'; // Ensure grid styles are available
 import './CellViewer.css';
 import Fold from './Fold';
-import StepMenu, { StepMenuItems } from './StepMenu';
+import StepMenu from './StepMenu';
+import { useHoverTip } from './useHoverTip';
 
 /** The selection's outline when the step has no colour (spec 014 REQ-VIS-012). */
 const SELECTION_EDGE = '#1f2937';
@@ -65,37 +66,46 @@ const emptyFrameCell = (column: string): Cell => ({
 const isEmptyFrameCell = (cell?: Cell) => cell?.metadata?.empty === true;
 
 /**
- * What the table is for right now, chosen on its header bar (owner, 2026-11-25):
- * view looks and selects; edit types values into the step's cells; modify
- * changes the formula that made them. Each is only a way of writing the
- * step's one formula (dev_plan/134 R-A, 135).
+ * The table's toggle (owner, 2026-12-21, dev_plan/143 §0, §0.3): Inspect
+ * looks and selects; the other state edits, and is called Edit on entered
+ * data (an empty step) and Modify on a function's step. Either way the
+ * only thing that changes is the step's one expression (134 R-A, 135 E0).
  */
-export type TableMode = 'view' | 'edit' | 'modify';
+export type EditKind = 'edit' | 'modify';
 
-const MODES: { mode: TableMode; icon: SymbolName; label: string }[] = [
-  { mode: 'view', icon: 'visibility', label: 'View' },
-  { mode: 'edit', icon: 'edit', label: 'Edit values' },
-  { mode: 'modify', icon: 'function', label: 'Modify formula' },
-];
+const EDIT_LABEL: Record<EditKind, string> = { edit: 'Edit', modify: 'Modify' };
+const EDIT_TITLE: Record<EditKind, string> = {
+  edit: 'Edit: type values into the table; they are written into the expression',
+  modify: "Modify: change the function, how it's applied, and what it reads",
+};
 
-/** The empty step's one cell, being typed into: Enter writes it, Esc lets go. */
-function CellInput({ onCommit }: { onCommit: (text: string) => void }) {
-  const [text, setText] = useState('');
+/** One of the toggle's two icons, with its hover label (a span carries it, so a disabled button still shows why). */
+function ModeButton({ icon, label, on, disabled, onClick }: {
+  icon: SymbolName; label: string; on: boolean; disabled?: boolean; onClick: () => void;
+}) {
+  const { tipProps, tip } = useHoverTip(label);
   return (
-    <input
-      className="cell-input"
-      autoFocus
-      value={text}
-      placeholder="value or =formula"
-      aria-label="Type a value, or = and a formula"
-      onChange={(e) => setText(e.target.value)}
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && text.trim()) { e.preventDefault(); onCommit(text); }
-        if (e.key === 'Escape') setText('');
-      }}
-    />
+    <span className="data-mode-wrap" {...tipProps}>
+      <button type="button" className={`data-mode${on ? ' on' : ''}`} aria-pressed={on} aria-label={label}
+        disabled={disabled} onClick={onClick}>
+        <SymbolIcon name={icon} size={16} />
+      </button>
+      {tip}
+    </span>
+  );
+}
+
+/** The data header's toggle (owner, 2026-12-22): table_eye for Inspect, table_edit for Edit or Modify. */
+function ModeToggle({ editing, onChange, kind, blocked }: {
+  editing: boolean; onChange: (on: boolean) => void; kind: EditKind; blocked?: string;
+}) {
+  return (
+    <span className="data-head-toggle-modes" role="group" aria-label="Table mode" data-testid="table-mode"
+      onClick={(e) => e.stopPropagation()}>
+      <ModeButton icon="table_eye" label="Inspect: look and select" on={!editing} onClick={() => onChange(false)} />
+      <ModeButton icon="table_edit" on={editing} disabled={!!blocked} onClick={() => onChange(true)}
+        label={blocked ? `${EDIT_LABEL[kind]}: ${blocked}` : EDIT_TITLE[kind]} />
+    </span>
   );
 }
 
@@ -155,14 +165,17 @@ interface DataOutputGridProps {
   /** The step's analytics: what the result holds. Folds open from the data's
    *  header, between it and the grid (owner, 2026-11-24). */
   analytics?: React.ReactNode;
-  /** The table's mode, and its switch on the header bar; without
-   *  onModeChange the bar has no switch. */
-  mode?: TableMode;
-  onModeChange?: (mode: TableMode) => void;
-  /** Why edit or modify can't be chosen now; absent when it can. */
-  modeBlocked?: Partial<Record<TableMode, string>>;
-  /** Edit: what was typed into the empty cell. */
-  onWriteCell?: (text: string) => void;
+  /** The toggle's state: true while editing; without onEditingChange there is no toggle. */
+  editing?: boolean;
+  onEditingChange?: (on: boolean) => void;
+  /** What the toggle's second state is called: Edit (entered data) or Modify (a function's step). */
+  editKind?: EditKind;
+  /** Why editing can't be turned on now; absent when it can. */
+  editBlocked?: string;
+  /** Drawn over the table while editing: the function's strip, on a Modify step (143 §2.9). */
+  editBar?: React.ReactNode;
+  /** Drawn in place of the grid while editing entered data: the data editor (143 §0.1). */
+  editor?: React.ReactNode;
 }
 
 /**
@@ -193,14 +206,14 @@ function Grid({
   page = 0,
   onPage,
   analytics,
-  mode = 'view',
-  onModeChange,
-  modeBlocked,
-  onWriteCell,
+  editing = false,
+  onEditingChange,
+  editKind = 'edit',
+  editBlocked,
+  editBar,
+  editor,
 }: DataOutputGridProps) {
   const [hoveredCol, setHoveredCol] = useState<string | null>(null);
-  /** The table menu's open tab: the modes, or the analytics. */
-  const [menuTab, setMenuTab] = useState<'mode' | 'analytics'>('mode');
   // Looking at data (spec 014 §6, §8): a click selects — a cell, a row, a
   // column, the whole table, a block — and draws its outline only. Hovering
   // the selection's header tab opens the selection inspector. Picking for a
@@ -695,54 +708,16 @@ function Grid({
       {/* Folded, the whole step sits in the middle of the bar; open, it is the
           table's first row instead (`title`, below). */}
       {collapsed && ref}
-      {/* At the right of the bar: the table menu, one widget holding the
-          table's modes and its analytics, each a tab (owner, 2026-11-25). */}
+      {/* At the right of the bar: the Inspect ↔ Edit toggle, then Analytics
+          behind ⋮ (owner, 2026-12-21, dev_plan/143 §0). */}
       <span className="data-head-right">
-        {(onModeChange || analytics) && !collapsed && (
-          <StepMenu
-            icon={['table_eye', 'arrow_drop_down']}
-            iconSize={16}
-            label={`Table: ${MODES.find((m) => m.mode === mode)!.label}`}
-            align="right"
-            className={`data-head-mode${mode !== 'view' ? ' on' : ''}`}
-            testId="table-menu"
-          >
-            {(close) => (
-              <div className="data-menu">
-                <div className="data-menu-tabs" role="tablist">
-                  {onModeChange && (
-                    <button type="button" role="tab" aria-selected={menuTab === 'mode'}
-                      className={`data-menu-tab${menuTab === 'mode' ? ' on' : ''}`}
-                      onClick={() => setMenuTab('mode')}>
-                      <SymbolIcon name="table_eye" size={14} /> Mode
-                    </button>
-                  )}
-                  {analytics && (
-                    <button type="button" role="tab" aria-selected={menuTab === 'analytics'}
-                      className={`data-menu-tab${menuTab === 'analytics' ? ' on' : ''}`}
-                      onClick={() => setMenuTab('analytics')}>
-                      <SymbolIcon name="analytics" size={14} /> Analytics
-                    </button>
-                  )}
-                </div>
-                {onModeChange && (menuTab === 'mode' || !analytics) ? (
-                  <div className="data-menu-modes" role="tabpanel" data-testid="table-mode">
-                    <StepMenuItems
-                      onClose={close}
-                      items={MODES.map(({ mode: m, icon, label }) => ({
-                        icon,
-                        label,
-                        hint: modeBlocked?.[m] ?? (mode === m ? 'on' : undefined),
-                        disabled: !!modeBlocked?.[m],
-                        onClick: () => onModeChange(m),
-                      }))}
-                    />
-                  </div>
-                ) : (
-                  <div className="data-analytics" role="tabpanel" data-testid="data-analytics">{analytics}</div>
-                )}
-              </div>
-            )}
+        {onEditingChange && !collapsed && (
+          <ModeToggle editing={editing} onChange={onEditingChange} kind={editKind} blocked={editBlocked} />
+        )}
+        {analytics && !collapsed && (
+          <StepMenu icon="more_vert" iconSize={16} label="Analytics" align="right"
+            className="data-head-mode" testId="table-menu">
+            <div className="data-analytics" data-testid="data-analytics">{analytics}</div>
           </StepMenu>
         )}
       </span>
@@ -751,7 +726,7 @@ function Grid({
   const framed = (body: React.ReactNode) => (
     <div className={`data-table${collapsed ? ' is-collapsed' : ''}`} ref={rootRef}>
       {header}
-      <Fold open={!collapsed} keepMounted>{title}{body}</Fold>
+      <Fold open={!collapsed} keepMounted>{editing && editBar}{title}{body}</Fold>
     </div>
   );
 
@@ -781,6 +756,9 @@ function Grid({
       transition: 'background 0.1s ease',
     };
   };
+
+  // ── Editing entered data: the data editor in place of the grid ──────────
+  if (editing && editor) return framed(editor);
 
   // ── SCENARIO 0: the step failed — its output is one error cell ─────────
   // `errorCell()` (utils/errorCells.ts) builds it when a run or preview fails,
@@ -1000,9 +978,7 @@ function Grid({
                     }
                   }}
                 >
-                  {mode === 'edit' && onWriteCell && isEmptyFrameCell(cell)
-                    ? <CellInput onCommit={onWriteCell} />
-                    : cell?.state === 'pending' || cell?.state === 'maybe'
+                  {cell?.state === 'pending' || cell?.state === 'maybe'
                     ? (stagedCellMode !== 'idle'
                       ? <span className="cell-wait-spinner" />
                       : <span className="cell-staged-type">{`<${cell.type ?? 'any'}>`}</span>)
