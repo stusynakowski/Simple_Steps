@@ -348,6 +348,17 @@ def run_step(session_id: str, key: str, name: str, steps: list[dict[str, Any]],
     return outputs[name], metrics
 
 
+def send(session_id: str, key: str, message: dict[str, Any]) -> dict[str, Any] | None:
+    """One of core's messages (JSON) to workflow *key*'s ``k.handle``, and
+    its reply; None if the workflow isn't open here. For what the routes
+    don't say yet (a refresh, a clear) and for replaying core's scenarios."""
+    live = _live(session_id, key)
+    if live is None:
+        return None
+    with live.lock:
+        return _ask(live, message)
+
+
 def close(session_id: str, key: str) -> None:
     """Forget workflow *key*'s kernel here."""
     with _GUARD:
