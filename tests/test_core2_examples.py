@@ -89,3 +89,26 @@ def test_the_app_s_own_workflow_files_never_open_in_core_2():
         assert not core2.is_v2(json.loads(f.read_text())), f.name
     for name in examples.names():
         assert core2.is_v2(examples.saved(name)), name
+
+
+@pytest.mark.parametrize("name", examples.scenarios() if hasattr(examples, "scenarios") else [])
+def test_each_scenario_through_the_adapter_stage_by_stage(name):
+    """Core's scenarios (a workflow changed over time: lazy runs, D58), replayed
+    through the adapter with core's messages, each stage read back as the
+    frontend reads it: what each step gives agrees with core's record. (The
+    calls each stage made are core's to check: the grid doesn't count them.)"""
+    sc = examples.scenario(name)
+    session = "test-core2-scenarios"
+    core2.open_workflow(session, name, {"format_version": 2, "core": "2.0", "steps": []},
+                        tools=sc.tools, types=sc.types, loaded=sc.loaded() if sc.loaded else None)
+    try:
+        got = {}
+        for label, messages in sc.stages:
+            for m in messages:
+                reply = core2.send(session, name, examples.addressed(
+                    m, core2.send(session, name, {"type": "Snapshot"})))
+                assert reply["type"] != "Refused", (label, m, reply)
+            got[label] = read_back(session, name)
+        assert examples.compare_scenario(name, got) == []
+    finally:
+        core2.close(session, name)
