@@ -50,6 +50,12 @@ class _Live:
     kernel: Any
     doc: dict[str, Any]
     lock: threading.Lock
+    #: the folder core keeps it in as it goes (D74), None in memory only
+    folder: str | None = None
+    #: what it was opened with (tools, resources, loaded), to open it again
+    given: dict[str, Any] | None = None
+    #: opened from its folder as it was, so the document's steps are a change to it
+    reopened: bool = False
 
 
 _LIVE: dict[tuple, _Live] = {}
@@ -112,9 +118,37 @@ def _said(reply: dict[str, Any]) -> str:
 
 # ── open, read ──────────────────────────────────────────────────────────────
 
+def _holds_workflow(folder: str | None) -> bool:
+    import os
+    return bool(folder) and os.path.exists(os.path.join(folder, "workflow.json"))
+
+
+def _kernel(folder: str | None, given: dict[str, Any]) -> tuple[Any, bool]:
+    """A kernel kept in *folder* as it goes (D74), and whether it was opened
+    from there as it was, nothing re-run (``Kernel.open``, D76's reload).
+    A folder core can't open (a tool gone, a file it can't read) is set
+    aside, saying why, and a fresh kernel starts there, as 1.x's
+    ``kernels._restore`` does."""
+    import os
+    import shutil
+    from simple_steps_core.engine import Kernel
+    if not folder:
+        return Kernel(**given), False
+    if _holds_workflow(folder):
+        try:
+            return Kernel.open(folder, **given), True
+        except Exception as exc:
+            aside = folder + ".unreadable"
+            print(f"  2.0 workflow at {folder!r} not reopened, starting fresh "
+                  f"(the old one is at {aside!r}): {exc}")
+            shutil.rmtree(aside, ignore_errors=True)
+            os.replace(folder, aside)
+    return Kernel(**given, folder=folder), False
+
+
 def open_workflow(session_id: str, key: str, doc: dict[str, Any],
                   tools: list | tuple | None = None, types: list | tuple | None = None,
-                  loaded: dict | None = None) -> dict[str, Any]:
+                  loaded: dict | None = None, folder: str | None = None) -> dict[str, Any]:
     """Open *doc* (core 2.0's format) as workflow *key*: a new kernel, its
     resources defined, each step added in order, nothing run, all as core's
     messages. A step core can't accept is kept, invalid, saying why (D52);
@@ -123,17 +157,21 @@ def open_workflow(session_id: str, key: str, doc: dict[str, Any],
     *tools*: the tools it may call; by default the app's declared ones (an
     example from ``simple_steps_core.examples`` brings its own). *types*,
     *loaded*: its resource types and the ready-made resources it's given; by
-    default the App's."""
-    from simple_steps_core.engine import Kernel
+    default the App's. *folder*: where core keeps it as it goes (D74; 016
+    piece 1); one that holds it already is opened as it was, nothing re-run,
+    and *doc* is then left to ``sync`` to apply as a change."""
     if not is_v2(doc):
         raise ValueError("not a core 2.0 workflow (format_version 2, steps as name and "
                          "expression): open it with kernels.open_workflow")
-    k = Kernel(tools=_tools() if tools is None else list(tools),
-               resources=_types() if types is None else list(types),
-               loaded=_loaded() if loaded is None else loaded)
-    live = _Live(k, dict(doc), threading.Lock())
+    given = dict(tools=_tools() if tools is None else list(tools),
+                 resources=_types() if types is None else list(types),
+                 loaded=_loaded() if loaded is None else loaded)
+    k, reopened = _kernel(folder, given)
+    live = _Live(k, dict(doc), threading.Lock(), folder, given, reopened)
     refused: dict[str, str] = {}
     with live.lock:
+        if reopened:
+            doc = {"steps": []}                       # its own already; sync applies the difference
         for r, spec in (doc.get("resources") or {}).items():
             defined = spec["source"] == "defined"       # the workflow's own, or ready-made: its overrides
             reply = _change(live, {"type": "DefineResource", "name": r,
@@ -182,7 +220,56 @@ def snapshot(session_id: str, key: str) -> dict[str, Any] | None:
         snap = _ask(live, {"type": "Snapshot"})
     return {"engine": "2.0", "contract": snap["contract"], "version": snap["version"],
             "workflow": live.doc, "steps": {s["name"]: _summary(s) for s in snap["steps"]},
-            "groups": []}
+            "groups": _sections(snap)}
+
+
+# ── sections (the UI's groups; 016 piece 2, core's A1) ──────────────────────
+
+def _sections(snap: dict[str, Any], refused: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Each section as core has it (``SnapshotOf.sections``), in the shape
+    ``kernels.group_summary`` gives the UI: its steps by name, its status,
+    which of its steps need a run; then each core refused, with why."""
+    names = {s["id"]: s["name"] for s in snap["steps"]}
+    out = [{"name": x["name"], "steps": [names.get(i, i) for i in x["steps"]], "state": x["status"],
+            "needs_run": [names.get(i, i) for i in x["needs_run"]]} for x in snap["sections"]]
+    return out + [{"name": n, "steps": [], "state": "invalid", "problem": p}
+                  for n, p in (refused or {}).items()]
+
+
+def sync_sections(session_id: str, key: str,
+                  groups: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Make core's sections match the app's *groups* (``[{name, steps}]``,
+    steps by name, ``workflow_doc.groups_decl``), with core's messages:
+    ``RemoveSection`` for one that changed or went, ``SetSection {first,
+    last}`` for one new or changed, as ``kernels.sync_groups`` does for 1.x.
+    A renamed group is one removed and one set: nothing a section holds
+    (its status, which needs a run) is its own. Answers the sections as core
+    keeps them (``_sections``), so what's saved is core's membership."""
+    live = _live(session_id, key)
+    if live is None:
+        return []
+    refused: dict[str, str] = {}
+    with live.lock:
+        snap = _ask(live, {"type": "Snapshot"})
+        if groups is not None:
+            ids = {s["name"]: s["id"] for s in snap["steps"]}
+            want = {}
+            for g in groups:
+                members = [ids[str(n)] for n in g.get("steps") or [] if str(n) in ids]
+                if g.get("name") and members:
+                    want[str(g["name"])] = members
+            kept = {x["name"] for x in snap["sections"] if want.get(x["name"]) == list(x["steps"])}
+            for x in snap["sections"]:
+                if x["name"] not in kept:
+                    _change(live, {"type": "RemoveSection", "name": x["name"]})
+            for name, members in want.items():
+                if name not in kept:
+                    reply = _change(live, {"type": "SetSection", "name": name,
+                                           "first": members[0], "last": members[-1]})
+                    if reply["type"] == "Refused":
+                        refused[name] = _said(reply)
+            snap = _ask(live, {"type": "Snapshot"})
+    return _sections(snap, refused)
 
 
 def _id(live: _Live, name: str) -> str | None:
@@ -336,12 +423,15 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
     *answer* False (a run syncing first) skips reading the answer back. The
     workflow is read again only after something changed it."""
     live = _live(session_id, key)
+    refused: dict[str, str] = {}
+    differs = live is not None
     if live is None:
+        from .kernels import v2_folder
+        opening.setdefault("folder", v2_folder(session_id, key))
         open_workflow(session_id, key, _doc_of(key, steps, resources), **opening)
         live = _live(session_id, key)
-        refused: dict[str, str] = {}
-    else:
-        refused = {}
+        differs = live.reopened          # from its folder: the document may have moved on
+    if differs:
         with live.lock:
             snap = _ask(live, {"type": "Snapshot"})
             ids = {s["name"]: s["id"] for s in snap["steps"]}
@@ -395,35 +485,45 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
         unseen = [str(s["name"]) for s in steps if not s.get("ref")]
         outputs = _store_outputs(live, unseen, store)
     snap = snapshot(session_id, key)
-    return {"steps": snap["steps"], "outputs": outputs, "groups": [], "refused": refused,
+    return {"steps": snap["steps"], "outputs": outputs, "groups": snap["groups"], "refused": refused,
             "engine": "2.0"}
 
 
-def run_step(session_id: str, key: str, name: str, steps: list[dict[str, Any]],
+def run_step(session_id: str, key: str, name: str | None, steps: list[dict[str, Any]],
              resources: dict | None = None, store: Any = None, force: bool = False,
-             **opening: Any) -> tuple[str, dict[str, Any]]:
+             section: str | None = None, **opening: Any) -> tuple[str, dict[str, Any]]:
     """The frontend's ``/api/run`` for a 2.0 workflow: its steps synced, step
     *name* run with ``Run`` (what it reads first; synchronous, D70), or with
     *force* ("run again") ``Refresh``: the tool called again though nothing in
     its recipe changed. Each step that ran stored as a ref. Answers as
     ``kernels`` does: the step's ref and
     its metrics (rows, columns, failed cells and why, the steps' states, the
-    other outputs). A step that can't run raises ValueError, saying why."""
+    other outputs). A step that can't run raises ValueError, saying why.
+    With *section*, ``RunSection``: its steps only, each on what its inputs
+    show, answered as its last step (as 1.x runs a group, dev_plan/141)."""
     sync(session_id, key, steps, resources, store=None, answer=False, **opening)
     live = _live(session_id, key)
     with live.lock:
         first = _ask(live, {"type": "Snapshot"})
         before = {s["name"]: s["status"] for s in first["steps"]}
-        identity = next((s["id"] for s in first["steps"] if s["name"] == name), None)
-        if identity is None:
-            raise ValueError(f"no step {name!r} in workflow {key!r}")
-        done = (_change(live, {"type": "Refresh", "step": identity}) if force
-                else _ask(live, {"type": "Run", "target": identity}))
+        if section is not None:              # its steps only; the answer is its last step's
+            found = next((x for x in first["sections"] if x["name"] == section), None)
+            if found is None:
+                raise ValueError(f"no section {section!r} in workflow {key!r}")
+            identity = found["steps"][-1]
+            name = next(s["name"] for s in first["steps"] if s["id"] == identity)
+            done = _ask(live, {"type": "RunSection", "name": section})
+        else:
+            identity = next((s["id"] for s in first["steps"] if s["name"] == name), None)
+            if identity is None:
+                raise ValueError(f"no step {name!r} in workflow {key!r}")
+            done = (_change(live, {"type": "Refresh", "step": identity}) if force
+                    else _ask(live, {"type": "Run", "target": identity}))
         if done["type"] == "Refused":
-            raise ValueError(_said(done) or f"{name!r} can't run")
+            raise ValueError(_said(done) or f"{section or name!r} can't run")
         last = _ask(live, {"type": "Snapshot"})
         after = {s["name"]: s["status"] for s in last["steps"]}
-        status = done["status"]
+        status = done.get("status") or next(s["status"] for s in last["steps"] if s["id"] == identity)
         if status["word"] == "invalid":
             raise ValueError("; ".join(p["message"] for p in status["problems"]) or f"{name!r} can't run")
         ran = [n for n in after if n == name or after[n] != before.get(n)]
@@ -441,7 +541,7 @@ def run_step(session_id: str, key: str, name: str, steps: list[dict[str, Any]],
         # failed); caught ones (mod.try_except) leave it completed, D72
         "uncaught_failed": len(errors) if status["word"] == "failed" else 0,
         "warnings": list(status["warnings"]),
-        "steps": {s["name"]: _summary(s) for s in last["steps"]}, "groups": [],
+        "steps": {s["name"]: _summary(s) for s in last["steps"]}, "groups": _sections(last),
     }
     others = {n: r for n, r in outputs.items() if n != name}
     if others:
@@ -467,10 +567,35 @@ def send(session_id: str, key: str, message: dict[str, Any]) -> dict[str, Any] |
         return _ask(live, message)
 
 
-def close(session_id: str, key: str) -> None:
-    """Forget workflow *key*'s kernel here."""
+def close(session_id: str, key: str, discard: bool = False) -> None:
+    """Forget workflow *key*'s kernel here, its folder written out first
+    (``k.flush()``), so opening it again carries on; *discard*: its folder
+    removed too (a session dropped unsaved)."""
+    import shutil
     with _GUARD:
-        _LIVE.pop((session_id, key), None)
+        live = _LIVE.pop((session_id, key), None)
+    if live is None or not live.folder:
+        return
+    with live.lock:
+        live.kernel.flush()
+    if discard:
+        shutil.rmtree(live.folder, ignore_errors=True)
+
+
+def reload(session_id: str, key: str) -> dict[str, Any] | None:
+    """Workflow *key* closed and opened again from its folder (core's D76):
+    as it is now, nothing re-run, its undo gone, as a spreadsheet reopens.
+    None if it isn't open here; ``ValueError`` if it's kept in memory only."""
+    live = _live(session_id, key)
+    if live is None:
+        return None
+    if not live.folder:
+        raise ValueError(f"workflow {key!r} is kept in memory only: there is no folder to reload")
+    from simple_steps_core.engine import Kernel
+    with live.lock:
+        live.kernel.flush()
+        live.kernel = Kernel.open(live.folder, **live.given)
+    return snapshot(session_id, key)
 
 
 # ── the step editor's parts (dev_plan/144 E1, E2) ───────────────────────────

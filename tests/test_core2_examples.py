@@ -90,24 +90,48 @@ def test_the_app_s_own_workflow_files_never_open_in_core_2():
         assert core2.is_v2(examples.saved(name)), name
 
 
-@pytest.mark.parametrize("name", examples.scenarios() if hasattr(examples, "scenarios") else [])
-def test_each_scenario_through_the_adapter_stage_by_stage(name):
+#: core's scenarios that can't pass here yet, and why: a piece of 016's
+#: wiring the app hasn't built (core's ``Scenario.wires``), or a gap of core's
+#: (008). Strict, so each one fails here once it's fixed, and comes off then.
+UNWIRED: dict[str, str] = {
+    "reload": "core gap (008 C60): compare_scenario doesn't accept a withheld image, "
+              "as compare does; every status, column and reply agrees",
+}
+
+
+@pytest.mark.parametrize("name", [
+    pytest.param(n, marks=pytest.mark.xfail(reason=UNWIRED[n], strict=True)) if n in UNWIRED else n
+    for n in (examples.scenarios() if hasattr(examples, "scenarios") else [])])
+def test_each_scenario_through_the_adapter_stage_by_stage(name, tmp_path):
     """Core's scenarios (a workflow changed over time: lazy runs, D58), replayed
     through the adapter with core's messages, each stage read back as the
     frontend reads it: what each step gives agrees with core's record. (The
-    calls each stage made are core's to check: the grid doesn't count them.)"""
+    calls each stage made are core's to check: the grid doesn't count them.)
+    As core plays them (``examples.play``): a message marked ``"expect":
+    "Refused"`` must be refused, and nothing else; ``{"type": "Reload"}``
+    reopens the workflow from its folder; the replies core records are
+    compared too."""
     sc = examples.scenario(name)
     session = "test-core2-scenarios"
     core2.open_workflow(session, name, {"format_version": 2, "core": "2.0", "steps": []},
-                        tools=sc.tools, types=sc.types, loaded=sc.loaded() if sc.loaded else None)
+                        tools=sc.tools, types=sc.types, loaded=sc.loaded() if sc.loaded else None,
+                        folder=str(tmp_path / "wf") if getattr(sc, "kept", False) else None)
     try:
         got = {}
         for label, messages in sc.stages:
+            replies = []
             for m in messages:
-                reply = core2.send(session, name, examples.addressed(
-                    m, core2.send(session, name, {"type": "Snapshot"})))
-                assert reply["type"] != "Refused", (label, m, reply)
+                if m["type"] == "Reload":
+                    core2.reload(session, name)
+                    continue
+                snap = core2.send(session, name, {"type": "Snapshot"})
+                reply = core2.send(session, name, examples.addressed(m, snap))
+                assert (reply["type"] == "Refused") == (m.get("expect") == "Refused"), (label, m, reply)
+                if reply["type"] in examples._RECORDED:
+                    replies.append(examples.reply_said(reply, snap))
             got[label] = read_back(session, name)
+            if replies:
+                got[label]["_replies"] = replies
         assert examples.compare_scenario(name, got) == []
     finally:
         core2.close(session, name)

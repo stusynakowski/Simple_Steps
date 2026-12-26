@@ -65,6 +65,11 @@ def normal(doc: Doc) -> Doc:
         raise EditError("two steps have the same id")
     if not isinstance(out.get("groups", []), list):
         raise EditError("groups is a list")
+    sections = out.pop("sections", None)        # core's 2.0 file (D71): {name: [step names]}
+    if isinstance(sections, dict) and not out.get("groups"):
+        by_label = {s.get("label") or s["step_id"]: s["step_id"] for s in out["steps"]}
+        out["groups"] = [{"name": n, "steps": [by_label[x] for x in members if x in by_label]}
+                         for n, members in sections.items()]
     return out
 
 

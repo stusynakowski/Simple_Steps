@@ -246,6 +246,9 @@ def save_all() -> None:
         for session_id, live in _LIVE.items():
             for s in live.values():
                 _save(session_id, s)
+    from . import core2
+    for session_id, key in list(_V2):     # a 2.0 kernel's folder written out (k.flush())
+        core2.close(session_id, key)
 
 
 def forget(session_id: str) -> None:
@@ -254,7 +257,7 @@ def forget(session_id: str) -> None:
     with _GUARD:
         _LIVE.pop(session_id, None)
     for sid, key in [k for k in _V2 if k[0] == session_id]:
-        core2.close(sid, key)
+        core2.close(sid, key, discard=True)
         del _V2[(sid, key)]
 
 
@@ -731,11 +734,19 @@ _EDIT = threading.Lock()
 
 # A workflow whose document says ``"core": "2.0"`` (core's D71) runs in core
 # 2.0 through the adapter (core2.py): the same calls, the same answers; its
-# document and version are kept here, its kernel there. In memory only, until
-# core's disk store (016 M10); no sections yet (016, "At v2.0.0a1", A1).
+# document and version are kept here, its kernel there, which core keeps in
+# ``v2_folder`` as it goes (D74; 016 piece 1): opened again, it carries on,
+# nothing re-run. Its groups are core's sections (016 piece 2).
 
 #: (session, key) → a 2.0 workflow's ``{"doc", "version", "refused"}``.
 _V2: Dict[tuple, Dict[str, Any]] = {}
+
+
+def v2_folder(session_id: str, key: str) -> Optional[str]:
+    """Where core keeps a 2.0 workflow as it goes (D74; 016 piece 1; owner,
+    2026-12-26: the server's per-session cache, beside 1.x's put-away
+    kernels, not beside the workflow's file); None when nothing is kept."""
+    return _snapshot_path(session_id, key) + ".core2" if PERSIST else None
 
 
 def _is_v2(doc: Optional[Dict[str, Any]]) -> bool:
@@ -755,7 +766,8 @@ def _commit_v2(session_id: str, key: str, doc: Dict[str, Any],
                store: Optional[Callable[[Any], str]] = None,
                have: Iterable[str] = ()) -> Dict[str, Any]:
     """``_commit`` for a 2.0 workflow: core told through the adapter, a step
-    renamed in the document renamed in core (it keeps its outputs)."""
+    renamed in the document renamed in core (it keeps its outputs), its
+    groups as core's sections, kept as core keeps them (016 piece 2)."""
     from . import core2, workflow_doc
     old = _V2.get((session_id, key))
     renames: Dict[str, str] = {}
@@ -766,7 +778,10 @@ def _commit_v2(session_id: str, key: str, doc: Dict[str, Any],
     shown = set(have)
     steps = [{**s, "ref": s["name"] in shown} for s in workflow_doc.steps_decl(doc)]
     got = core2.sync(session_id, key, steps, doc.get("resources") or {}, store=store, renames=renames)
-    entry = {"doc": doc, "version": (old["version"] if old else 0) + 1, "refused": got["refused"]}
+    groups = core2.sync_sections(session_id, key, workflow_doc.groups_decl(doc))
+    entry = {"doc": workflow_doc.adopt_groups(doc, groups),
+             "version": (old["version"] if old else 0) + 1, "refused": got["refused"],
+             "refused_groups": [g for g in groups if g.get("problem")]}
     _V2[(session_id, key)] = entry
     out = _snapshot_v2(session_id, key)
     if store is not None:
@@ -785,7 +800,7 @@ def _snapshot_v2(session_id: str, key: str) -> Dict[str, Any]:
         steps.setdefault(name, {"status": "invalid", "stale_reason": None, "problems": [problem],
                                 "view_key": _view_key("invalid", problem)})
     return {"version": entry["version"], "workflow": entry["doc"], "steps": steps,
-            "groups": [], "engine": "2.0"}
+            "groups": snap.get("groups", []) + entry["refused_groups"], "engine": "2.0"}
 
 
 def _doc_of(session_id: str, key: str) -> Optional[Dict[str, Any]]:
@@ -856,7 +871,7 @@ def open_workflow(session_id: str, key: str, doc: Optional[Dict[str, Any]] = Non
             return _commit_v2(session_id, key, doc, store, have)
         if (session_id, key) in _V2:        # the same key, now a 1.x workflow
             from . import core2
-            core2.close(session_id, key)
+            core2.close(session_id, key, discard=True)
             del _V2[(session_id, key)]
         return _commit(session_id, key, doc, store, have)
 

@@ -2393,6 +2393,24 @@ relies on it since 2026-11-19 (plan 138 N1: views and states answer during a
 run without waiting for it). **Ask:** part of core's contract, with a test.
 [015](015-asks-at-adfaf87-editing.md).
 
+### C60. `compare_scenario` doesn't accept a withheld cell
+
+**Run** (2026-12-26, core `v2.0.0a5` `f4ad721`): core's `reload` scenario
+replayed through the app's adapter with a folder (016 piece 1 built: `core2`
+opens a 2.0 workflow with `Kernel(folder=…)`, reopens with `Kernel.open`,
+`core2.reload`). `examples.compare_scenario("reload", got)` gives five
+differences, all the `im` step's rows: the app's grid reports each image as
+`{"withheld": "image"}` (owner, 2026-12-22: rich cells as summaries), and
+core's record has `{"kind": "array", "shape": [64, 64, 3], …}`. Every status,
+column and reply agrees, at every stage, the reload and the restart
+included. `examples.compare` (the examples) accepts `{WITHHELD: …}` against
+any value described by `kind` (`_same_row`); `compare_scenario` compares
+rows with `plain` only. **Ask:** `compare_scenario` compares rows as
+`compare` does (`_same_row`). Until then the app's
+`test_each_scenario_through_the_adapter_stage_by_stage[reload]` is a strict
+expected failure naming this. No shim: the gap is in core's checker, not in
+anything the app runs.
+
 ## Core's plan at `core-handover` `73933ba` (reviewed 2026-11-16)
 
 Core's own plan (`docs/design/plan.md`) answers the 136 asks this way; the

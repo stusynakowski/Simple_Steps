@@ -635,15 +635,15 @@ async def _run_core2(payload: StepRunRequest, session_id: str):
     """``/api/run`` for a workflow in core 2.0's syntax: run in core 2.0
     through the adapter (core2.run_step, core's messages), answered in the
     same shape: the workflow as the request gives it, or as the server owns it
-    (A1); ``force`` runs it again (core's ``Refresh``). A section's run waits
-    for core 2.0's section messages (016, "At v2.0.0a1")."""
+    (A1); ``force`` runs it again (core's ``Refresh``); ``group`` runs that
+    section's steps only (core's ``RunSection``, 016 piece 2)."""
     import asyncio as _asyncio
 
     from . import core2, kernels
     from .engine import _normalize_session_id, save_dataframe
-    if payload.group is not None or not payload.workflow_key or payload.step_id is None:
+    if not payload.workflow_key or (payload.step_id is None and payload.group is None):
         return JSONResponse(status_code=400, content={
-            "detail": "core 2.0 runs a step of a workflow: step_id and workflow_key, no section yet",
+            "detail": "core 2.0 runs a step or a section of a workflow: workflow_key, and step_id or group",
             "error_type": "Core2", "step_id": payload.step_id})
     steps = payload.workflow_steps or kernels.v2_steps(
         _normalize_session_id(session_id), payload.workflow_key) or []
@@ -652,7 +652,8 @@ async def _run_core2(payload: StepRunRequest, session_id: str):
         loop = _asyncio.get_event_loop()
         ref, metrics = await loop.run_in_executor(None, lambda: core2.run_step(
             _normalize_session_id(session_id), payload.workflow_key, name, steps, payload.resources,
-            store=lambda frame: save_dataframe(frame, session_id=session_id), force=payload.force))
+            store=lambda frame: save_dataframe(frame, session_id=session_id), force=payload.force,
+            section=payload.group))
         return StepRunResponse(status="success", output_ref_id=ref, metrics=metrics)
     except ValueError as e:                          # core said why it can't run
         return JSONResponse(status_code=400, content={
