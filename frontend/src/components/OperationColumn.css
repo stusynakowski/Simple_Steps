@@ -727,11 +727,11 @@
 
 /* Header Row */
 .grid-header-cell {
-    background: #f3f3f3;
+    background: var(--grid-head-bg, #eef0f3);
     font-weight: 700;
     color: #555;
     padding: 3px 6px;
-    border-bottom: 1px solid #d0d0d0;    /* the one darker line: under the headers */
+    border-bottom: 1px solid var(--grid-head-line, #b9bec6);    /* the darker line under the headers */
     border-right: 1px solid var(--grid-line, #e6e6e6);
     white-space: nowrap;
     overflow: hidden;
@@ -741,8 +741,8 @@
 
 .row-index-header {
   position: relative;
-  border-right: 1px solid var(--grid-line, #e6e6e6);
-  background: #eaeaea;
+  border-right: 1px solid var(--grid-head-line, #b9bec6);
+  background: #e4e7eb;
   padding-left: 4px;
   padding-right: 4px;
 }
@@ -760,7 +760,9 @@
    bordered, rounded box, its edges even all round. `overflow: clip`, not
    hidden, so the bar still sticks while the rows scroll. */
 .data-table {
-  --grid-line: #e6e6e6;            /* every cell line; only the headers' bottom is darker */
+  --grid-line: #d4d7dc;            /* every cell line, a spreadsheet's grey (owner, 2026-12-22) */
+  --grid-head-line: #b9bec6;       /* the headers' and row ids' edges, darker */
+  --grid-head-bg: #eef0f3;         /* column headers and row ids: one band, as in a spreadsheet */
   border: 1px solid #3a3a3a;
   border-radius: 6px;
   overflow: clip;
@@ -886,38 +888,55 @@
 }
 .data-head .data-head-mode:hover { color: #ddd; background: rgba(255, 255, 255, 0.07); }
 .data-head .data-head-mode.active { color: #fff; background: rgba(255, 255, 255, 0.1); }
-/* Edit on entered data (dev_plan/143 §0.1): the data editor, a plain sheet
-   whose cells and column names take typing; + adds, × (on hover) removes. */
-.data-editor { overflow: auto; font-size: 0.8rem; color: #222; }
-.data-editor table { border-collapse: collapse; }
+/* Edit on entered data (dev_plan/143 §0.1): the data editor, drawn as the
+   grid is (same lines, header and row ids); its cells and column names take
+   typing; × (on hover) removes, the last line adds a row. */
+.data-editor { font-size: 0.8rem; color: #333; background: #fff; }
+.data-editor table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
 .data-editor th, .data-editor td {
   position: relative;
-  height: 24px;
   padding: 0;
   border-right: 1px solid var(--grid-line, #e6e6e6);
   border-bottom: 1px solid var(--grid-line, #e6e6e6);
+  background: #fff;
 }
-.data-editor thead th { background: #f3f3f3; border-bottom-color: #c4c4c4; }
+.data-editor thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--grid-head-bg, #eef0f3);
+  border-bottom: 1px solid var(--grid-head-line, #b9bec6);
+  text-align: left;
+}
 .data-editor .de-corner, .data-editor .de-index {
-  width: 36px;
-  min-width: 36px;
-  background: #f3f3f3;
-  color: #888;
-  font-weight: 400;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 32px;
+  min-width: 32px;
+  padding: 0 4px;
+  background: var(--grid-head-bg, #eef0f3);
+  border-right: 1px solid var(--grid-head-line, #b9bec6);
+  color: #6b7079;
+  font-size: 0.7rem;
+  font-weight: 600;
   text-align: center;
 }
+.data-editor thead .de-corner { z-index: 3; background: #e4e7eb; }
 .data-editor input {
+  display: block;
   width: 100%;
-  min-width: 90px;
-  height: 24px;
+  min-width: 100px;
   box-sizing: border-box;
-  padding: 0 6px;
+  padding: 3px 6px;
   border: none;
   background: transparent;
   color: inherit;
   font: inherit;
+  line-height: 1.4;
 }
-.data-editor .de-head-input { font-weight: 700; padding-right: 20px; }
+.data-editor .de-head-input { font-weight: 700; color: #555; padding-right: 44px; }
+.data-editor .de-type { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .data-editor input:focus { outline: 2px solid #4ea1ff; outline-offset: -2px; background: #fff; }
 .data-editor .de-x, .data-editor .de-add {
   display: inline-flex;
@@ -932,18 +951,49 @@
   color: #888;
   cursor: pointer;
 }
-.data-editor .de-x {
-  position: absolute;
-  top: 3px;
-  right: 2px;
-  opacity: 0;
-}
+.data-editor .de-x { position: absolute; top: 50%; right: 3px; transform: translateY(-50%); opacity: 0; }
 .data-editor th:hover .de-x:not(:disabled), .data-editor td:hover .de-x { opacity: 1; }
 .data-editor .de-index:hover .de-index-n { visibility: hidden; }
-.data-editor .de-index .de-x { left: 9px; right: auto; }
+.data-editor .de-index .de-x { left: 50%; right: auto; transform: translate(-50%, -50%); }
 .data-editor .de-x:hover, .data-editor .de-add:hover { color: #111; background: rgba(0, 0, 0, 0.07); }
-.data-editor .de-add-col, .data-editor .de-add-row { width: 28px; text-align: center; background: #fafafa; }
-.data-editor .de-filler { border-right: none; background: #fafafa; }
+.data-editor .de-add-col { width: 28px; min-width: 28px; text-align: center; }
+.data-editor .de-filler { border-right: none; width: 100%; }
+.data-editor .de-add-row-line td { border-right: none; border-bottom: none; }
+.data-editor .de-add-row {
+  position: sticky;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  color: #999;
+  font: inherit;
+  cursor: pointer;
+}
+.data-editor .de-add-row:hover { color: #333; }
+
+/* The table's one scroll box, both ways, inside the step's height: the
+   column headers stay on top and the row ids on the left as it scrolls. */
+.data-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+/* The frame takes the step's height at most; the scroll box takes what the
+   header, the strip and the pager leave, so the frame's bottom edge always
+   shows. */
+.data-table { box-sizing: border-box; max-height: var(--widget-max, 400px); display: flex; flex-direction: column; }
+.data-table > .fold { flex: 1 1 auto; min-height: 0; }
+.data-table > .fold.open { grid-template-rows: minmax(0, 1fr); }
+.data-table > .fold > .fold-inner { display: flex; flex-direction: column; min-height: 0; }
+.data-table > .fold.settled > .fold-inner { overflow: hidden; }
+.data-scroll .op-data-grid { min-width: min-content; }
+.data-scroll .op-data-grid > .grid-header-cell { position: sticky; top: 0; z-index: 2; }
+.data-scroll .op-data-grid > .row-index-header { left: 0; z-index: 3; }
+.data-scroll .op-data-grid .grid-cell.row-index { position: sticky; left: 0; z-index: 1; }
 .data-analytics { background: #1e1e1e; line-height: normal; border-radius: 4px; max-width: 420px; }
 
 /* wf["step"] in the bar's middle, open or folded: lit on hover, blue while
@@ -1038,10 +1088,10 @@
 }
 
 .grid-cell.row-index {
-  background: #f9f9f9;
+  background: var(--grid-head-bg, #eef0f3);
   font-weight: 600;
-  color: #888;
-  border-right: 1px solid var(--grid-line, #e6e6e6);
+  color: #6b7079;
+  border-right: 1px solid var(--grid-head-line, #b9bec6);
   text-align: center;
   /* As narrow as its widest id allows (the column is max-content), never cut. */
   padding-left: 4px;
@@ -1371,22 +1421,35 @@
 /* The pages of a step bigger than one page, under its grid (any size,
    owner 2026-11-10). */
 .grid-pager {
+  flex: none;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 3px;
-  padding: 5px 8px;
-  background: #fafafa;
-  border-top: 1px solid #eee;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px;
+  background: var(--grid-head-bg, #eef0f3);
+  border-top: 1px solid var(--grid-head-line, #b9bec6);
   font-size: 0.72rem;
   color: #555;
 }
-.grid-page-run { display: inline-flex; align-items: center; gap: 3px; }
+.grid-page-nav { display: inline-flex; align-items: center; gap: 4px; }
+.grid-page-at { display: inline-flex; align-items: center; gap: 4px; }
+.grid-page-input {
+  width: 3.2em;
+  height: 20px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  border: 1px solid #c9ced6;
+  border-radius: 3px;
+  background: #fff;
+  font: inherit;
+  text-align: center;
+}
 .grid-page-btn {
   min-width: 22px;
   height: 20px;
   padding: 0 5px;
-  border: 1px solid #d5d9de;
+  border: 1px solid #c9ced6;
   border-radius: 3px;
   background: #fff;
   color: #333;
@@ -1395,8 +1458,7 @@
   cursor: pointer;
 }
 .grid-page-btn:hover:not(:disabled) { background: #f0f4fa; }
-.grid-pager .grid-page-btn:disabled { opacity: 0.4; background: #fff; color: #333; border-color: #d5d9de; cursor: default; }
-.grid-page-btn.current { background: #2f6fd0; border-color: #2f6fd0; color: #fff; cursor: default; }
+.grid-pager .grid-page-btn:disabled { opacity: 0.4; cursor: default; }
 .grid-page-gap { color: #999; padding: 0 2px; }
 .grid-page-note { margin-left: auto; color: #888; font-style: italic; }
 

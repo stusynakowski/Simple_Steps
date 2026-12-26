@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { PANEL_META, PANEL_ORDER } from './stepPanels';
 import type { PanelId } from './stepPanels';
 
@@ -27,7 +27,7 @@ export default function StepWidget({ id, collapsed, onToggleCollapse, background
         data-testid={`step-widget-${id}`}
         style={{ order: PANEL_ORDER.indexOf(id) }}
       >
-        <div className="step-widget-body" style={{ background, maxHeight, overflowY: 'auto' }}>
+        <div className="step-widget-body" style={{ background, maxHeight, overflowY: 'auto', '--widget-max': maxHeight } as CSSProperties}>
           {children}
         </div>
       </section>
@@ -51,7 +51,7 @@ export default function StepWidget({ id, collapsed, onToggleCollapse, background
         <span className="step-widget-name">{name}</span>
       </button>
       {!collapsed && (
-        <div className="step-widget-body" style={{ background, maxHeight, overflowY: 'auto' }}>
+        <div className="step-widget-body" style={{ background, maxHeight, overflowY: 'auto', '--widget-max': maxHeight } as CSSProperties}>
           {children}
         </div>
       )}

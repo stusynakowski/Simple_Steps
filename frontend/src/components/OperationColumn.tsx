@@ -6,7 +6,7 @@ import type { ProgressEvent } from '../services/api';
 import DataOutputGrid from './DataOutputGrid';
 import type { EditKind } from './DataOutputGrid';
 import DataEditor from './DataEditor';
-import { SEED, enteredExpression, type EnteredData } from '../utils/enteredData';
+import { SEED, asEnteredData, enteredExpression, type EnteredData } from '../utils/enteredData';
 import StepToolbar from './StepToolbar';
 import type { FormulaSummary } from './FormulaEditor';
 import { placePick, stepRef } from '../utils/selection';
@@ -350,9 +350,7 @@ export default function OperationColumn({
     (/^=?\s*to_rows\s*\[/.test(f) ? parseFormula(f) : Promise.resolve(null)).then((p) => {
       if (cancelled) return;
       const data = p?.isValid && p.parts?.tool === 'to_rows' && !p.parts.input ? p.parts.arguments.data : undefined;
-      const isTable = !!data && typeof data === 'object' && !Array.isArray(data)
-        && Object.values(data as object).every(Array.isArray);
-      setEntered(isTable ? data as EnteredData : null);
+      setEntered(asEnteredData(data));
     }).catch(() => { if (!cancelled) setEntered(null); });
     return () => { cancelled = true; };
   }, [step.formula]);

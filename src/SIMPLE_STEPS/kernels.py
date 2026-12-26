@@ -766,8 +766,9 @@ def _commit_v2(session_id: str, key: str, doc: Dict[str, Any],
                store: Optional[Callable[[Any], str]] = None,
                have: Iterable[str] = ()) -> Dict[str, Any]:
     """``_commit`` for a 2.0 workflow: core told through the adapter, a step
-    renamed in the document renamed in core (it keeps its outputs), its
-    groups as core's sections, kept as core keeps them (016 piece 2)."""
+    renamed in the document renamed in core (it keeps its outputs) and its
+    readers' text as core rewrote it (016 piece 3), its groups as core's
+    sections, kept as core keeps them (016 piece 2)."""
     from . import core2, workflow_doc
     old = _V2.get((session_id, key))
     renames: Dict[str, str] = {}
@@ -778,6 +779,11 @@ def _commit_v2(session_id: str, key: str, doc: Dict[str, Any],
     shown = set(have)
     steps = [{**s, "ref": s["name"] in shown} for s in workflow_doc.steps_decl(doc)]
     got = core2.sync(session_id, key, steps, doc.get("resources") or {}, store=store, renames=renames)
+    rewritten = got.get("rewritten") or {}
+    if rewritten:
+        doc = {**doc, "steps": [{**st, "formula": "=" + rewritten[st.get("label") or st["step_id"]]}
+                                if (st.get("label") or st["step_id"]) in rewritten else st
+                                for st in doc["steps"]]}
     groups = core2.sync_sections(session_id, key, workflow_doc.groups_decl(doc))
     entry = {"doc": workflow_doc.adopt_groups(doc, groups),
              "version": (old["version"] if old else 0) + 1, "refused": got["refused"],

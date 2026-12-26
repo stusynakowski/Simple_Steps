@@ -16,7 +16,8 @@ import {
 } from '../utils/formulaParts';
 import { effectiveSettings, pyLiteral } from '../utils/resources';
 import './ToolEditor.css';
-import SymbolIcon from './SymbolIcon';
+import SymbolIcon, { type SymbolName } from './SymbolIcon';
+import StepMenu from './StepMenu';
 
 /**
  * The step's formula as a form, inside the Formula widget (owner, 2026-11-10):
@@ -143,6 +144,8 @@ export default function ToolEditor({
   const root = useRef<HTMLDivElement | null>(null);
   const split = useSplit();
   const [modsOpen, toggleMods] = useModifiersOpen();
+  const [structure, toggleStructure] = useRemembered('simple-steps.formula-panel.structure', false);
+  const [railOpen, toggleRail] = useRemembered('simple-steps.formula-panel.widgets', false);
 
   useEffect(() => { getModifiers().then(setCatalog).catch(() => setCatalog({})); }, []);
   const isShape = (kind: string) => isShapeVerb(kind, catalog);
@@ -269,7 +272,7 @@ export default function ToolEditor({
     onMouseLeave: () => setHot(null),
   });
 
-  const mapped = !frozen && parts_.length > 0;
+  const mapped = structure && !frozen && parts_.length > 0;
   // Red: the formula can't be read. Amber: what core found, or an edit not in the formula yet.
   const problemList = warning ? [warning] : problems ?? [];
 
@@ -335,25 +338,20 @@ export default function ToolEditor({
 
   return (
     <div className={`tool-editor${mapped ? ' te-mapped' : ''}`} ref={root} onClick={(e) => e.stopPropagation()}>
-      {/* The panel's tabs: the Formula, and any card the tool or a resource brings. */}
-      <div className="te-tabs" role="tablist">
-        <button role="tab" aria-selected={!card} className={`te-tab${!card ? ' active' : ''}`} onClick={() => setTab('formula')}>Formula</button>
-        {cardKeys.map((k) => (
-          <button key={k} role="tab" aria-selected={card === TOOL_CARDS[k]} className={`te-tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
-            {TOOL_CARDS[k].label}
-          </button>
-        ))}
-      </div>
+      {/* The tabs, only when a tool brings a card. */}
+      {cardKeys.length > 0 && (
+        <div className="te-tabs" role="tablist">
+          <button role="tab" aria-selected={!card} className={`te-tab${!card ? ' active' : ''}`} onClick={() => setTab('formula')}>Formula</button>
+          {cardKeys.map((k) => (
+            <button key={k} role="tab" aria-selected={card === TOOL_CARDS[k]} className={`te-tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>
+              {TOOL_CARDS[k].label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {/* Helpers for building the formula: placeholders for now. */}
-      <div className="te-helpers" role="toolbar" aria-label="Formula helpers">
-        {FORMULA_HELPERS.map((h) => (
-          <button key={h.label} className="te-helper" disabled title={`${h.label}: ${h.what} (coming later)`}>
-            <SymbolIcon name={h.icon} size={14} /><span>{h.label}</span>
-          </button>
-        ))}
-      </div>
-
+      <div className={`te-body${railOpen ? ' te-rail-open' : ''}`}>
+      <div className="te-main">
       {card && parts ? (
         <div className="te-card">
           <card.Card parts={parts} op={op} previousSteps={previousSteps} resources={resources}
@@ -372,24 +370,26 @@ export default function ToolEditor({
           <div className="te-col te-col-call">
             {/* What is called. None (faded) for a value or a copy. */}
             <div className={noTool ? 'te-faded' : undefined}>
-              <Section title="Tool" part="tool" note={parts?.bound_to ? `on res["${parts.bound_to}"]` : undefined}>
-                <div {...hotProps('tool')}>
-                  <select
-                    className="te-tool-select"
-                    value={frozen || noTool ? '' : parts?.tool ?? ''}
-                    onChange={(e) => chooseTool(e.target.value)}
-                    disabled={isCombine && !frozen}
-                    title={op?.description}
-                  >
-                    <option value="">{noTool ? 'None' : 'Choose a tool…'}</option>
-                    {parts && !op && !noTool && <option value={parts.tool}>{parts.tool}</option>}
-                    {groupByCategory(tools).map(([category, ops]) => (
-                      <optgroup key={category} label={category}>
-                        {ops.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
+              <Section title="Tool" part="tool" note={parts?.bound_to ? `on res["${parts.bound_to}"]` : undefined}
+                control={
+                  <div {...hotProps('tool')}>
+                    <select
+                      className="te-tool-select"
+                      value={frozen || noTool ? '' : parts?.tool ?? ''}
+                      onChange={(e) => chooseTool(e.target.value)}
+                      disabled={isCombine && !frozen}
+                      title={op?.description}
+                    >
+                      <option value="">{noTool ? 'None' : 'Choose a tool…'}</option>
+                      {parts && !op && !noTool && <option value={parts.tool}>{parts.tool}</option>}
+                      {groupByCategory(tools).map(([category, ops]) => (
+                        <optgroup key={category} label={category}>
+                          {ops.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+                }>
                 {noTool === 'value' && <div className="te-note te-tool-desc">A value is its own source: no tool runs. Choose a tool to compute it instead.</div>}
                 {noTool === 'copy' && <div className="te-note te-tool-desc">No tool runs: the step is a copy of the step it reads. Select rows or columns in that step's grid to take part of it, or choose a tool.</div>}
                 {noTool === 'pick' && <div className="te-note te-tool-desc">No tool runs: the step is the part of the step it reads that the selection picks. Choose a tool to compute from it instead.</div>}
@@ -473,8 +473,86 @@ export default function ToolEditor({
         </div>
       )}
 
+
+      </div>
+
+      {/* The panel's widgets (owner, 2026-12-23): a column on the right that
+          its toggle shows or hides; the structure, then the helpers. */}
+      <div className="te-rail" role="toolbar" aria-orientation="vertical" aria-label="Formula widgets">
+        <PanelTool icon={railOpen ? 'chevron_right' : 'chevron_left'}
+          label={railOpen ? 'Hide the widgets' : 'Show the widgets: the structure and the helpers'}
+          pressed={railOpen} onClick={toggleRail} />
+        {railOpen && (
+          <RailWidgets widgets={[
+            { icon: 'account_tree', label: structure ? 'Hide the structure' : 'Show the structure: the formula, each part labelled',
+              pressed: structure, disabled: frozen || parts_.length === 0, onClick: toggleStructure },
+            ...FORMULA_HELPERS.map((h) => ({ icon: h.icon as SymbolName, label: `${h.label}: ${h.what} (coming later)`, disabled: true })),
+          ]} />
+        )}
+      </div>
+      </div>
+
       {mapped && !card && <MapLines root={root} hot={hot} deps={[shown, parts, literal, resolved, problemList.length, split.fraction, modsOpen]} />}
     </div>
+  );
+}
+
+/** An on/off kept per browser. */
+function useRemembered(key: string, initial: boolean): [boolean, () => void] {
+  const [on, setOn] = useState<boolean>(() => {
+    try { const v = localStorage.getItem(key); return v === null ? initial : v === '1'; } catch { return initial; }
+  });
+  const toggle = () => setOn((v) => {
+    try { localStorage.setItem(key, v ? '0' : '1'); } catch { /* private mode: not kept */ }
+    return !v;
+  });
+  return [on, toggle];
+}
+
+type RailWidget = { icon: SymbolName; label: string; pressed?: boolean; disabled?: boolean; onClick?: () => void };
+
+/**
+ * The widgets' column, as tall as the panel's body (owner, 2026-12-23): as
+ * many widgets as fit, the rest under ⋮ at its foot.
+ */
+function RailWidgets({ widgets }: { widgets: RailWidget[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(widgets.length);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setFit(Math.max(1, Math.floor(el.clientHeight / RAIL_SLOT)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const more = widgets.length > fit;
+  const shown = more ? widgets.slice(0, fit - 1) : widgets;
+  const rest = more ? widgets.slice(fit - 1) : [];
+  return (
+    <div className="te-rail-list" ref={box}>
+      {shown.map((w) => <PanelTool key={w.label} {...w} />)}
+      {more && (
+        <StepMenu icon="more_vert" iconSize={15} label="More widgets" align="right" className="te-tool"
+          items={rest.map((w) => ({ icon: w.icon, label: w.label.split(':')[0], hint: w.pressed ? 'on' : undefined,
+            disabled: w.disabled, onClick: () => w.onClick?.() }))} />
+      )}
+    </div>
+  );
+}
+/** The height of one widget in the column (a 24px button and the gap). */
+const RAIL_SLOT = 25;
+
+/** One of the panel's tools: an icon with its name on hover. */
+function PanelTool({ icon, label, pressed, disabled, onClick }: {
+  icon: SymbolName; label: string; pressed?: boolean; disabled?: boolean; onClick?: () => void;
+}) {
+  return (
+    <button type="button" className={`te-tool${pressed ? ' on' : ''}`} aria-label={label} title={label}
+      aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+      <SymbolIcon name={icon} size={15} />
+    </button>
   );
 }
 
@@ -1019,9 +1097,11 @@ function ModifierList({ parts, catalog, resolved, onWrite, hotProps }: {
  * One part of the formula, always open: a small heading over its fields.
  * `part` names the piece of the expression it edits (`data-formula-part`).
  */
-function Section({ title, part, summary, note, open = true, onToggle, children }: {
+function Section({ title, part, summary, note, open = true, onToggle, control, children }: {
   title: string;
   part: string;
+  /** Drawn on the heading's row, after the title (the Tool's picker). */
+  control?: React.ReactNode;
   summary?: string;
   note?: string;
   /** With *onToggle*: the section can be minimized to its heading. */
@@ -1041,6 +1121,7 @@ function Section({ title, part, summary, note, open = true, onToggle, children }
         <span className="te-heading-label">{title}</span>
         {summary && <span className={`te-summary ${/^(auto|→)/.test(summary) ? 'te-auto' : ''}`}>{summary}</span>}
         {note && <span className="te-heading-note">{note}</span>}
+        {control && <div className="te-heading-control">{control}</div>}
       </div>
       {open && <div className="te-section-body">{children}</div>}
     </section>

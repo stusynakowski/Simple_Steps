@@ -32,3 +32,24 @@ export function cellText(v: unknown): string {
   if (v === false) return 'False';
   return typeof v === 'string' ? v : JSON.stringify(v);
 }
+
+/**
+ * A to_rows `data` argument as a table, or null when it isn't one. Entered
+ * data is written as columns, but a step may also hold it as a JSON string
+ * (the examples do) or as a list of records; each still opens in the editor,
+ * and the first edit writes it back as columns.
+ */
+export function asEnteredData(data: unknown): EnteredData | null {
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch { return null; }
+  }
+  if (Array.isArray(data)) {
+    if (!data.length || !data.every((r) => r && typeof r === 'object' && !Array.isArray(r))) return null;
+    const cols = [...new Set(data.flatMap((r) => Object.keys(r as object)))];
+    return Object.fromEntries(cols.map((c) => [c, data.map((r) => (r as Record<string, unknown>)[c] ?? null)])) as EnteredData;
+  }
+  if (!data || typeof data !== 'object') return null;
+  const cols = Object.values(data as object);
+  return cols.length && cols.every(Array.isArray) && cols.every((c) => c.length === cols[0].length)
+    ? data as EnteredData : null;
+}

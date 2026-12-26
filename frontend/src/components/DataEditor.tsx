@@ -102,6 +102,7 @@ export default function DataEditor({ data, onChange, onFormula }: {
             {cols.map((c) => (
               <th key={c} className="de-head">
                 <Field className="de-head-input" value={c} label={`Column ${c}: its name`} onCommit={(t) => rename(c, t)} />
+                {typeOfColumn(data[c]) && <span className="col-type de-type">{typeOfColumn(data[c])}</span>}
                 <Tiny icon="close" className="de-x" label={`Remove column ${c}`} disabled={cols.length === 1}
                   onClick={() => removeColumn(c)} />
               </th>
@@ -128,14 +129,24 @@ export default function DataEditor({ data, onChange, onFormula }: {
               <td className="de-filler" />
             </tr>
           ))}
-          <tr>
-            <td className="de-add-row">
-              <Tiny icon="add" className="de-add" label="Add a row" onClick={addRow} />
+          <tr className="de-add-row-line">
+            <td colSpan={cols.length + 2}>
+              <button type="button" className="de-add-row" onClick={addRow}>
+                <SymbolIcon name="add" size={14} /><span>Add a row</span>
+              </button>
             </td>
-            <td colSpan={cols.length + 1} className="de-filler" />
           </tr>
         </tbody>
       </table>
     </div>
   );
+}
+
+/** What a column of entered data holds, as the grid names types: int, float, bool or text. */
+function typeOfColumn(values: unknown[]): string {
+  const set = values.filter((v) => v !== null && v !== undefined && v !== '');
+  if (!set.length) return '';
+  if (set.every((v) => typeof v === 'boolean')) return 'bool';
+  if (set.every((v) => typeof v === 'number')) return set.every((v) => Number.isInteger(v)) ? 'int' : 'float';
+  return 'text';
 }

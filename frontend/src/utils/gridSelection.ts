@@ -50,8 +50,10 @@ export interface PickModifiers {
 
 export const cellKey = (row: number, col: string) => `${row}:${col}`;
 
-/** Rows on one page of a step's grid; a pager under it shows the rest (any size, owner 2026-11-10). */
-export const ROW_PAGE = 200;
+/** Rows on one page of a step's grid: a table up to this size is shown whole
+ *  and scrolls; only a bigger one gets the pager under it (owner, 2026-11-10;
+ *  pages are for huge tables, 2026-12-22). */
+export const ROW_PAGE = 1000;
 
 /** Everything from *a* to *b* in *order*, inclusive. */
 function span<T>(order: T[], a: T, b: T): T[] {

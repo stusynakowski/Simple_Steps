@@ -723,10 +723,12 @@ function Grid({
       </span>
     </div>
   );
-  const framed = (body: React.ReactNode) => (
+  const framed = (body: React.ReactNode, footer?: React.ReactNode) => (
     <div className={`data-table${collapsed ? ' is-collapsed' : ''}`} ref={rootRef}>
       {header}
-      <Fold open={!collapsed} keepMounted>{editing && editBar}{title}{body}</Fold>
+      <Fold open={!collapsed} keepMounted>
+        {editing && editBar}{title}<div className="data-scroll">{body}</div>{footer}
+      </Fold>
     </div>
   );
 
@@ -1004,38 +1006,38 @@ function Grid({
           <div className="grid-plan-note" role="note">rows not known yet: {planNote}</div>
         )}
       </div>
-      {paged && onPage && (
-        <Pager page={page} pages={pages} first={first} shown={rows.length} total={total} onPage={onPage} />
-      )}
-    </div>
+    </div>,
+    paged && onPage
+      ? <Pager page={page} pages={pages} first={first} shown={rows.length} total={total} onPage={onPage} />
+      : undefined,
   );
 }
 
 /**
- * The pages of a step bigger than one page (owner, 2026-11-10): back and
- * forward, the first and last pages, and the pages around this one, with
- * `…` between; and which rows are shown, of how many.
+ * The pages of a step bigger than one page (owner, 2026-11-10), in one line
+ * under the table (owner, 2026-12-22: consolidated): which rows are shown, of
+ * how many, then back, the page (type one to go to it) and forward.
  */
 function Pager({ page, pages, first, shown, total, onPage }: {
   page: number; pages: number; first: number; shown: number; total: number;
   onPage: (page: number) => void;
 }) {
-  const near = new Set([0, pages - 1, page - 1, page, page + 1].filter((p) => p >= 0 && p < pages));
-  const list = [...near].sort((a, b) => a - b);
-  const go = (p: number) => (e: React.MouseEvent) => { e.stopPropagation(); if (p !== page) onPage(p); };
+  const go = (p: number) => { if (p >= 0 && p < pages && p !== page) onPage(p); };
   return (
     <nav className="grid-pager" aria-label="Pages of rows" onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="grid-page-btn" onClick={go(page - 1)} disabled={page === 0} aria-label="Previous page">‹</button>
-      {list.map((p, i) => (
-        <span key={p} className="grid-page-run">
-          {i > 0 && p - list[i - 1] > 1 && <span className="grid-page-gap">…</span>}
-          <button type="button" className={`grid-page-btn${p === page ? ' current' : ''}`} aria-current={p === page ? 'page' : undefined}
-            onClick={go(p)}>{p + 1}</button>
-        </span>
-      ))}
-      <button type="button" className="grid-page-btn" onClick={go(page + 1)} disabled={page >= pages - 1} aria-label="Next page">›</button>
       {/* In the # column's numbers (positions from 0), so the two agree. */}
       <span className="grid-page-note"># {first.toLocaleString()}–{(first + shown - 1).toLocaleString()} of {total.toLocaleString()} rows</span>
+      <span className="grid-page-nav">
+        <button type="button" className="grid-page-btn" onClick={() => go(page - 1)} disabled={page === 0} aria-label="Previous page">‹</button>
+        <label className="grid-page-at">
+          page
+          <input key={page} className="grid-page-input" defaultValue={page + 1} aria-label="Page"
+            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+            onBlur={(e) => { const n = Number(e.target.value); if (Number.isInteger(n)) go(n - 1); else e.target.value = String(page + 1); }} />
+          of {pages.toLocaleString()}
+        </label>
+        <button type="button" className="grid-page-btn" onClick={() => go(page + 1)} disabled={page >= pages - 1} aria-label="Next page">›</button>
+      </span>
     </nav>
   );
 }

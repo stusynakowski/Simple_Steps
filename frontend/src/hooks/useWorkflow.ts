@@ -15,7 +15,7 @@ import type {
   OperationDefinition, PipelineFile, BackendError, ProgressEvent, WorkflowStepState,
   WorkflowGroupState, WorkflowSnapshot,
 } from '../services/api';
-import { diffDocs, toDoc, type WorkflowDoc } from '../utils/workflowDoc';
+import { diffDocs, docStep, toDoc, type WorkflowDoc } from '../utils/workflowDoc';
 import { parseFormula } from '../utils/formulaParser';
 import { errorCell } from '../utils/errorCells';
 import { stepsUsingResource } from '../utils/resources';
@@ -298,6 +298,24 @@ export default function useWorkflow() {
       ? await editWorkflow(key, diffDocs(base, doc)).catch(() => openWorkflow(key, doc, have))
       : await openWorkflow(key, doc, have);
     serverDocs.current.set(key, snap.workflow);
+    // A rename rewrites its readers' text in core 2.0 (core's D46): a step
+    // still as it was sent takes the server's text, so the next edit doesn't
+    // send the old name back (016 piece 3).
+    if (workflowRef.current.sections?.core === '2.0') {
+      const sent = new Map(doc.steps.map((s) => [s.step_id, s.formula]));
+      const rewritten = new Map(snap.workflow.steps
+        .filter((s) => sent.has(s.step_id) && s.formula !== sent.get(s.step_id))
+        .map((s) => [s.step_id, s.formula]));
+      if (rewritten.size) {
+        const adopt = (wf: Workflow): Workflow => ({
+          ...wf,
+          steps: wf.steps.map((s) => (rewritten.has(s.id) && docStep(s).formula === sent.get(s.id)
+            ? { ...s, formula: rewritten.get(s.id) ?? s.formula } : s)),
+        });
+        workflowRef.current = adopt(workflowRef.current);
+        setWorkflow(adopt);
+      }
+    }
     return snap;
   };
   /**

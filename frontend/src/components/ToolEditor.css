@@ -16,49 +16,79 @@
 /* The strip behind the tabs is the formula bar's dark shade, so the panel
    reads as coming out of the bar; the active tab is the white sheet's top
    (owner, 2026-11-15). */
-.te-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 4px 8px 0;
-  background: #1e1e1e;
-}
+/* The tabs, only when a tool brings a card. */
+.te-tabs { display: flex; gap: 2px; padding: 4px 8px 2px; border-bottom: 1px solid #eef1f4; }
 .te-tab {
-  padding: 3px 10px 4px;
+  padding: 2px 8px;
   border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 4px 4px 0 0;
+  border-radius: 4px;
   background: none;
-  color: #8b9097;
-  font-size: 0.72rem;
-  font-weight: 600;
+  color: #6b7079;
+  font: inherit;
+  font-size: 12px;
   cursor: pointer;
 }
-.te-tab:hover:not(.active) { color: #ddd; background: rgba(255, 255, 255, 0.07); }
-.te-tab.active { background: #fff; color: #111; }
+.te-tab:hover:not(.active) { background: #f1f3f6; }
+.te-tab.active { background: #e8eef7; color: #111; }
 .te-tab:focus:not(:focus-visible) { outline: none; }
-
-.te-helpers {
+/* The body beside the widgets' column (owner, 2026-12-23). Closed, the
+   column is its toggle alone, at the top-right corner over the content;
+   open, it takes a slim column of its own. */
+.te-body { position: relative; display: flex; min-width: 0; }
+.te-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.te-rail {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 4px 8px;
-  border-bottom: 1px solid #eef1f4;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
 }
-.te-helper {
+/* Open: the full height of the body, without making it taller; the
+   widgets fill it below the toggle, the rest go under ⋮. */
+.te-rail-open .te-rail {
+  position: relative;
+  top: auto;
+  right: auto;
+  flex: none;
+  width: 30px;
+  padding-top: 4px;
+  border-left: 1px solid #eef1f4;
+}
+.te-rail-list {
+  position: absolute;
+  top: 33px;
+  bottom: 4px;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding-top: 4px;
+  border-top: 1px solid #eef1f4;
+  margin: 0 6px;
+  overflow: hidden;
+}
+.te-tools-sep { width: 1px; height: 14px; margin: 0 4px; background: #dde1e6; }
+.te-tool {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border: 1px solid transparent;
-  border-radius: 3px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
   background: none;
-  color: #5f6b76;
-  font-size: 0.7rem;
+  color: #6b7079;
   cursor: pointer;
 }
-.te-helper:hover:not(:disabled) { border-color: #c5ccd3; background: #f3f6f9; }
-.te-helper:disabled { opacity: 0.45; cursor: default; }
-.te-helpers .te-helper:last-child { margin-left: auto; }
+.te-tool:hover:not(:disabled) { background: #eef1f5; color: #111; }
+.te-tool.on { background: #e3ecfa; color: #1d4fa8; }
+.te-tool:disabled { opacity: 0.35; cursor: default; }
 
 /* ── The fields, in two columns: Tool + Modifiers | Arguments ─────────── */
 /* The divider between them is dragged to resize (remembered per browser),
@@ -134,6 +164,9 @@
   text-overflow: ellipsis;
 }
 
+.te-heading:has(.te-heading-control) { align-items: center; }
+.te-heading-control { flex: 1 1 auto; min-width: 0; }
+.te-heading-control .te-tool-select { width: 100%; }
 .te-section-body { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 
 .te-tool-select {
@@ -516,3 +549,5 @@
 }
 .te-strip-toggle:hover { background: #e2e9f0; }
 .te-strip-code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #333; }
+/* Room for the widgets' toggle at the right end of the Arguments heading row. */
+.te-body:not(.te-rail-open) .te-col-args .te-section:first-child .te-heading { padding-right: 28px; }

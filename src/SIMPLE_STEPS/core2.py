@@ -424,6 +424,7 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
     workflow is read again only after something changed it."""
     live = _live(session_id, key)
     refused: dict[str, str] = {}
+    rewritten: dict[str, tuple[str, str]] = {}          # step → (its text before, core's after)
     differs = live is not None
     if live is None:
         from .kernels import v2_folder
@@ -435,6 +436,7 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
         with live.lock:
             snap = _ask(live, {"type": "Snapshot"})
             ids = {s["name"]: s["id"] for s in snap["steps"]}
+            written = {s["id"]: s["written"] for s in snap["steps"]}
             changed = False
             for old, new in (renames or {}).items():
                 if old in ids and old != new:
@@ -444,7 +446,16 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
                         refused[new] = _said(reply)
             if changed:
                 snap = _ask(live, {"type": "Snapshot"})
-            want = [(str(s["name"]), _text(s.get("formula"))) for s in steps]
+                # a rename rewrote its readers' text (D46; 016 piece 3): a step
+                # the document still has as it was takes core's, not sent back
+                for s in snap["steps"]:
+                    if s["id"] in written and s["written"] != written[s["id"]]:
+                        rewritten[s["name"]] = (written[s["id"]], s["written"])
+            want = []
+            for s in steps:
+                name, text = str(s["name"]), _text(s.get("formula"))
+                before, after = rewritten.get(name, (None, None))
+                want.append((name, after if text == before else text))
             names = {n for n, _ in want}
             gone = [s for s in reversed(snap["steps"]) if s["name"] not in names]
             for step in gone:                                  # gone: removed, readers invalid (D52)
@@ -486,6 +497,7 @@ def sync(session_id: str, key: str, steps: list[dict[str, Any]], resources: dict
         outputs = _store_outputs(live, unseen, store)
     snap = snapshot(session_id, key)
     return {"steps": snap["steps"], "outputs": outputs, "groups": snap["groups"], "refused": refused,
+            "rewritten": {n: after for n, (_, after) in rewritten.items()},
             "engine": "2.0"}
 
 
