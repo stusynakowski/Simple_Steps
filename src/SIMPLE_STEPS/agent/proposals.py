@@ -59,14 +59,23 @@ Rules:
 - Everything else is a literal: "text", 3, [1, 2], {"a": 1}.
 - Use only the tools listed. A tool's parameters are filled from the input's \
 columns with the same names, or from arguments.
-- Verbs, inside the brackets:
-  map (one result per row; name="col" names the new column), \
-filter (keep rows where the tool returns true), expand (a list result becomes \
-rows), collapse (rows into one value; by="col" for one per group), \
-group (label each row; name="col"), select(columns=[...]), drop(columns=[...]), \
-rename(columns={"old": "new"}), sort(by="col", ascending=False), slice(stop=2), \
-distinct(columns=[...]), widen(columns=[...]), source() (no input: runs once).
-- A verb that applies no tool uses identity: =identity[mod.select(columns=["n"])](wf["readings"])
+- One formula applies ONE tool. To compute from a computed value, make another step.
+- The verb, inside the brackets, says how the tool is applied:
+  =tool[mod.map(), mod.name("new_col")](wf["a"])   one result per row. The output has ONLY the new column
+  =tool[mod.filter()](wf["a"])   keep the rows where the tool returns true
+  =tool[mod.expand()](wf["a"])   a list result becomes rows
+  =tool[mod.collapse(by="col"), mod.name("new_col")](wf["a"])   one result per group; without by=, one for all rows
+  =tool[mod.group(), mod.name("new_col")](wf["a"])   label each row, keeping its columns
+  =tool[mod.source()](n=3)   no input: runs once
+- mod.name("new_col") names the output column; without it, it has the step's name.
+- To keep a table's columns beside a map's result, put them side by side in the \
+next step: =zip_(wf["a"], wf["mapped"])
+- These verbs apply no tool, so they use identity:
+  =identity[mod.sort(by="col", ascending=False)](wf["a"])
+  =identity[mod.select(columns=["col"])](wf["a"])   also drop(columns=[...]), distinct(columns=[...])
+  =identity[mod.rename(columns={"old": "new"})](wf["a"])
+  =identity[mod.slice(stop=2)](wf["a"])   the first rows
+  =identity[mod.widen("col")](wf["a"])   a column of dicts becomes columns
 - New data from literals: =to_rows[mod.source()](data='{"city": ["SF", "LA"], "n": [1, 2]}')
 - A resource's own tool: =res["db"].lookup[mod.map()](wf["keys"])
 - A tool that needs a resource: =summarize[mod.map()](wf["notes"], llm=res["llm"])

@@ -78,14 +78,19 @@ the design of Pithy Agents); `agent/stepwise.py` gives it the platform's side.
 - **REQ-COPILOT-060:** with the package installed, a `continue` without a
   message whose milestone has missing or failed steps builds them in order, one
   model answer per formula. Each is checked before the next is asked for, and a
-  refused one goes back with the reason, up to `Agent.retries` times. A step
-  out of tries ends the build and is shown with its problem.
-- **REQ-COPILOT-061:** a step's prompt holds the syntax, the step, at most
-  `Agent.top_tools` tool cards (the planned tool first), the resources, a line
+  refused one goes back with the reason, up to `Agent.retries` times. The
+  check includes core's own, on the outputs the step reads, which runs
+  nothing. When the model repeats itself or runs out of tries, the planner, if
+  there is one, is asked once. A step still refused ends the build and is shown with its problem.
+- **REQ-COPILOT-061:** a step's prompt holds the syntax, the step, the planned
+  tool's card (without a planned tool, the `Agent.top_tools` closest), each with
+  the formula it's usually written in, the resources, a line
   for each earlier step, the goal, the notes, and what the user said since the
   last milestone passed. Not the conversation, and not the templates.
 - **REQ-COPILOT-062:** a formula built this way may only use the app's tools,
-  the built-in ones and the workflow's resources' tools.
+  the built-in ones and the workflow's resources' tools. The plan names each
+  step's tool, the steps it reads and its new column; only the planner may use
+  another tool. An operation nested in a formula becomes a step of its own.
 - **REQ-COPILOT-063:** without the package, or with `Agent(stepwise=False)`, a
   milestone is asked for whole, as in REQ-COPILOT-014. A request in the user's
   own words, and a fix after a failed check, are always asked for whole.

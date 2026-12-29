@@ -92,7 +92,7 @@ def scripted(messages: List[Dict[str, str]]) -> str:
             {"summary": "Four steps after orders, in four milestones.", "questions": [], "plan": PLAN}) + "\n```"
     if system == copilot.VALIDATE_PROMPT:
         return json.dumps({"done": True, "reason": "The output shows what the check asks for."})
-    step = re.search(r"^Step: (\w+)", last)
+    step = re.search(r"^Step: (\w+)", last, re.M)
     if step:                                 # one formula at a time (simple_steps_agent installed)
         if step[1] == "totals" and "can't be used" not in last:
             return '=order_total[mod.map()](wf["orders"])'      # the same slip, to show the repair
@@ -168,7 +168,8 @@ def main(argv: List[str]) -> int:
         return session["messages"][-1]
 
     print("── plan")
-    reply = do(message=GOAL)
+    # A real model may not ask about the order, so it is told; the script asks.
+    reply = do(message=f"{GOAL} Sort the cities by revenue, highest first." if live else GOAL)
     if reply["kind"] == "questions":
         reply = do(message=ANSWER)
     if reply["kind"] != "plan" or session["plan"].get("problems"):

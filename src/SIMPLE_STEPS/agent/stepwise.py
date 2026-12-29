@@ -37,6 +37,17 @@ _BUILT_INS = ("Built in: identity (applies no tool: for select, drop, rename, so
               "widen), count, gather, total, first, last, join, stack, zip_")
 
 
+#: How the built-in tools are written, for a step planned with one.
+_BUILT_IN_USAGE = {
+    "identity": '=identity[mod.sort(by="col", ascending=False)](wf["step"]), or with mod.select, drop, '
+                'distinct, rename, slice or widen in place of sort',
+    "zip_": '=zip_(wf["step"], wf["step2"])', "stack": '=stack(wf["step"], wf["step2"])',
+    "join": '=join(wf["step"], wf["step2"], on="col", how="left")',
+    **{t: f'={t}[mod.collapse(by="col"), mod.name("new_col")](wf["step"])'
+       for t in ("count", "total", "first", "last", "gather")},
+}
+
+
 def enabled(agent: Agent) -> bool:
     return method is not None and agent.stepwise
 
@@ -47,8 +58,58 @@ def _function_cards() -> Dict[str, str]:
     from ..catalog import catalog
     from .scope import _signature, tool_ids
     functions = catalog().functions
-    return {i: f"{i}{_signature(functions[i])}\n{inspect.getdoc(functions[i]) or ''}".strip()[:CARD_TEXT]
+    return {i: f"{i}{_signature(functions[i])}\nUse as: {_usage(i, functions[i])}\n"
+               f"{inspect.getdoc(functions[i]) or ''}".strip()[:CARD_TEXT]
             for i in tool_ids() if i in functions}
+
+
+def _usage(name: str, func: Any) -> str:
+    """The formula a tool is usually written in, by its signature."""
+    from ..grid_runner import infer_verb_for
+    try:
+        params = inspect.signature(func).parameters.values()
+        returns = inspect.signature(func).return_annotation
+    except (TypeError, ValueError):
+        params, returns = [], None
+    if not any(p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) for p in params):
+        return f"={name}[mod.source()]()"
+    verb, _ = infer_verb_for({"tool": name, "input": "input"})
+    if verb == "collapse":
+        return f'={name}[mod.collapse(by="col"), mod.name("new_col")](wf["step"])'
+    if verb != "map":
+        return f'={name}[mod.{verb}()](wf["step"])'
+    usage = f'={name}[mod.map(), mod.name("new_col")](wf["step"])'
+    if returns in (bool, "bool"):
+        return f'={name}[mod.filter()](wf["step"]) to keep rows, or {usage} for a column'
+    return usage
+
+
+def _core_problem(formula: str, load: Callable[[str], Any]) -> Optional[str]:
+    """What core says is wrong with *formula* on the outputs it reads (a missing
+    column, a wrong argument). It runs nothing. None when a step it reads
+    hasn't run, it uses a resource, or it pairs the rows of several steps: this
+    kernel holds plain tables, so core can't see here that their rows match."""
+    from simple_steps_core import Kernel
+    from ..catalog import catalog
+    from ..engine import values
+    from ..operation_formula import Operation, read, resources_of
+    operation = read(formula)
+    if not isinstance(operation, Operation) or resources_of(formula):
+        return None
+    if len(set(operation.reads)) > 1 and operation.to_dict()["tool"] != "join":
+        return None
+    kernel = Kernel(catalog())
+    for name in operation.reads:
+        data = load(name)
+        if data is None:
+            return None
+        kernel[name] = values(data) if hasattr(data, "columns") else data
+    try:
+        kernel["checked_step"] = operation
+        problems = kernel.step("checked_step").problems
+    except Exception as exc:  # noqa: BLE001 — core refused the step outright
+        return str(exc)[:300]
+    return "; ".join(str(p) for p in problems)[:300] or None
 
 
 def _resource_cards(usable: Mapping[str, Mapping[str, Any]]) -> Dict[str, str]:
@@ -111,6 +172,31 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
     embed = embedder(agent)
     shown: Dict[str, int] = {"tools": 0, "earlier": 0, "notes": len(notes)}
 
+    def planned_tool(name: str) -> str:
+        """The step's planned tool, when it's one the step can use; else empty."""
+        tool = _tool_key(str(planned.get(name, {}).get("tool") or ""))
+        return tool if tool in cards or tool in _BUILT_IN_USAGE else ""
+
+    helping, calls = False, 0
+
+    def ask(messages) -> str:
+        nonlocal helping, calls
+        helping, calls = False, calls + 1
+        return complete(agent, messages, json_mode=False)
+
+    def ask_planner(messages) -> str:
+        nonlocal helping, calls
+        helping, calls = True, calls + 1
+        return complete(agent.planner, messages, json_mode=False)
+
+    def output(name: str) -> Any:
+        """What an earlier step gave when it ran, or None."""
+        ref = (by_name.get(name) or {}).get("output_ref")
+        try:
+            return get_value(ref, session_id=session_id) if ref else None
+        except Exception:  # noqa: BLE001 — a gone output reads as not run
+            return None
+
     def before(spec, built) -> List[str]:
         """The steps *spec* may read: those ahead of where it will go."""
         proposed = [{"name": b.name} for b in built] + [{"name": spec.name}]
@@ -118,10 +204,18 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
         return order[:order.index(spec.name)]
 
     def tools(spec) -> str:
-        first = _tool_key(str(planned.get(spec.name, {}).get("tool") or ""))
-        close = method.rank(f"{first} {spec.name} {spec.purpose}", cards, agent.top_tools, embed)
-        keys = ([first] if first in cards else []) + [k for k in close if k != first]
-        text = "\n\n".join([cards[k] for k in keys[:max(1, agent.top_tools)]] + [_BUILT_INS])
+        first, reads = planned_tool(spec.name), planned.get(spec.name, {}).get("reads") or []
+        if first:                        # the plan chose: other tools only distract
+            card = cards.get(first) or f"{first} (built in)\nUse as: {_BUILT_IN_USAGE[first]}"
+            column = planned.get(spec.name, {}).get("column") or spec.name
+            card = card.replace('"new_col"', f'"{column}"')
+            if reads:
+                card = card.replace('wf["step"]', f'wf["{reads[0]}"]') \
+                    .replace('wf["step2"]', f'wf["{reads[-1]}"]')
+            text = card
+        else:
+            close = method.rank(f"{spec.name} {spec.purpose}", cards, max(1, agent.top_tools), embed)
+            text = "\n\n".join([*(cards[k] for k in close), _BUILT_INS])
         text += f"\n\n{resources}" if resources else ""
         shown["tools"] = max(shown["tools"], len(text))
         return text
@@ -130,12 +224,7 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
         now = {b.name: b.formula for b in built}
         lines = []
         for name in before(spec, built):
-            value, ref = None, (by_name.get(name) or {}).get("output_ref")
-            if ref and name not in now:
-                try:
-                    value = get_value(ref, session_id=session_id)
-                except Exception:  # noqa: BLE001 — a gone output reads as not run
-                    value = None
+            value = None if name in now else output(name)
             what = _sample(value) if value is not None else \
                 f"not run yet; {now.get(name) or existing.get(name) or '(empty)'}"
             lines.append(f'wf["{name}"]: {what}'[:STEP_TEXT])
@@ -160,18 +249,35 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
             # A resource's tool is checked there, and a combine (join, zip_) applies none.
             if not (spec_dict.get("bound_to") or spec_dict.get("inputs")) and tool not in allowed:
                 return f"{tool} isn't one of this app's tools"
-        return None
+            # The planner chose the tool; only the planner may choose another.
+            bound = (spec_dict.get("bound_to") or {}).get("$res")
+            used, wanted = f"{bound}.{tool}" if bound else tool, planned_tool(spec.name)
+            if wanted and used.rstrip("_") != wanted.rstrip("_") and not helping:
+                return f"it uses {used}; the plan says to use {wanted}"
+        now = {b.name for b in built}
+        return _core_problem(formula, lambda name: None if name in now else output(name))
 
     def spec_for(name: str):
         purpose = str(planned.get(name, {}).get("purpose") or milestone["title"])
+        tool, reads = planned_tool(name), planned.get(name, {}).get("reads") or []
+        start = ""
+        if tool:
+            purpose += f"\nUse the tool: {tool}"
+            owner, _, method_name = tool.rpartition(".")
+            start = f'=res["{owner}"].{method_name}[' if owner else \
+                f"={tool}" + ("(" if tool in ("join", "stack", "zip_") else "[")
+        if reads:
+            purpose += "\nRead: " + ", ".join(f'wf["{r}"]' for r in reads)
         if len(names) == 1:
             purpose += f" (done when: {milestone['check']})"
         return method.StepSpec(name, purpose, existing.get(name, "") if name in errors else "",
-                               errors.get(name, ""))
+                               errors.get(name, ""), start)
 
-    built = method.build_steps([spec_for(n) for n in names], ask=_asker(agent), tools=tools,
+    built = method.build_steps([spec_for(n) for n in names], ask=ask, tools=tools,
                                earlier=earlier, check=check, syntax=SYNTAX, notes=notes,
-                               retries=agent.retries)
+                               retries=agent.retries,
+                               helper=ask_planner if agent.planner else None,
+                               taken=[*existing, *planned])
     proposed = [{"name": b.name, "formula": b.formula} for b in built]
     problems = {b.name: b.problem for b in built if b.problem}
     good = [b.name for b in built if not b.problem]
@@ -183,12 +289,8 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
             "changes": changes(proposed, [], existing, problems, workflow_resources),
             "model": agent.model,
             "attempts": max(b.attempts for b in built),
-            "calls": sum(b.attempts for b in built),
+            "calls": calls,
             "context": {**shown, "largest prompt": max(b.prompt_chars for b in built)}}
-
-
-def _asker(agent: Agent) -> Callable[[List[Dict[str, str]]], str]:
-    return lambda messages: complete(agent, messages, json_mode=False)
 
 
 # ── Finished workflows as examples for the planner ───────────────────────────

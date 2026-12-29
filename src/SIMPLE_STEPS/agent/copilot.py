@@ -77,12 +77,20 @@ If something essential is unclear (which data, which column, what "done" \
 looks like), ask at most 3 short questions and set "plan" to null. Otherwise \
 plan; don't ask about what you can reasonably assume.
 
+Plan only what the goal needs, no extra steps. A step that applies a tool to \
+each row outputs ONLY the new column; when a later step also needs the \
+original columns, plan a zip_ step that puts the two side by side. A tool \
+reads columns named like its parameters, so name each new column after the \
+parameter of the later tool that reads it.
+
 A plan has:
 - "resources": the resources the steps need, only from those listed: \
 [{"name": "...", "why": "..."}] (usually none);
 - "steps": every step in order, existing ones included if kept: \
 [{"name": "short_snake_case", "tool": "a listed tool, or identity/join/stack/zip_", \
-"purpose": "one sentence"}];
+"reads": ["the earlier steps it reads"], \
+"column": "the new column it computes, if any", \
+"purpose": "one sentence, naming the columns and values it uses"}];
 - "milestones": the dev plan, small increments in order, each building one \
 or two steps, with a check on the OUTPUT that shows it works: \
 [{"title": "...", "steps": ["step names"], "check": "what the output must show"}].
@@ -191,7 +199,11 @@ def check_plan(raw: Any, existing: List[str], resources: Mapping[str, Any]) -> T
         bare = tool.split("(")[0].split("[")[0]
         if bare and "." not in bare and bare not in tools and name not in existing:
             problems.append(f"step {name!r} uses {bare!r}, which isn't a tool here")
-        plan_steps.append({"name": name, "tool": tool, "purpose": str(s.get("purpose", ""))})
+        earlier = {*existing, *(p["name"] for p in plan_steps)} - {name}
+        reads = s.get("reads") if isinstance(s.get("reads"), list) else []
+        plan_steps.append({"name": name, "tool": tool, "purpose": str(s.get("purpose", "")),
+                           "column": str(s.get("column") or "").strip(),
+                           "reads": [r for r in map(str, reads) if r in earlier]})
     if not plan_steps:
         problems.append("the plan has no steps")
 
