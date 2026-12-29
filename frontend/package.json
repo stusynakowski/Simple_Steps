@@ -21,6 +21,7 @@
     "plotly.js-dist-min": "^4.1.2",
     "react": "18.3.1",
     "react-arborist": "^3.7.0",
+    "react-data-grid": "7.0.0-beta.47",
     "react-dom": "18.3.1",
     "react-markdown": "^10.1.0"
   },

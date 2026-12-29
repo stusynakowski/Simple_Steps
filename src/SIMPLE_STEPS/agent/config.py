@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Dict
 
 #: The fields a saved setting may hold.
-FIELDS = ("api", "model", "base_url", "api_key_env", "api_key", "temperature", "max_tokens")
+FIELDS = ("api", "model", "base_url", "api_key_env", "api_key", "temperature", "max_tokens",
+          "planner")
 
 
 def settings_file() -> Path:

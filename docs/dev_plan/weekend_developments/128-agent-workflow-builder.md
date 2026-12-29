@@ -312,12 +312,12 @@ one agent.
 | A0 | **Done 2026-11-09.** The unused LangGraph path removed (inventory above) |
 | M1 | **Done 2026-11-09.** The model (contract 5): one `Agent` setting; the OpenAI-compatible, Anthropic and callable transports; the lenient JSON reader and the repair turn; JSON mode asked for and dropped when refused; keys never shown (spec 016, `tests/test_agent_model.py`, stub servers) |
 | M2 | **Done 2026-11-09.** The settings panel on the one setting (API, model, base URL, key, temperature; Material Symbols); Test connection there, `POST /api/agent/test` and `simple-steps agent test`; the setting saved in `~/.simple_steps/agent.json` (mode 600), a key write-only and never returned; an App-given setting shown read-only. The LangGraph-era `AgentConfig` is gone (spec 016 REQ-AGENT-008, 009) |
-| A1 | **In part, 2026-11-10** (spec 018): context as named layers, notes and templates with character budgets, their sizes in each turn's trace and the Context tab. Still to do: token budgets for every layer; the syntax card generated from core; relevance ranking for tools; the context meter |
+| A1 | **In part, 2026-11-10** (spec 018): context as named layers, notes and templates with character budgets, their sizes in each turn's trace and the Context tab. **2026-12-28:** tools ranked by relevance (spec 018 REQ-COPILOT-060 on, with `simple_steps_agent` installed). Still to do: token budgets for every layer; the syntax card generated from core; the context meter |
 | A2 | **Done 2026-11-10, differently** (spec 018): the goal lives in the workflow's copilot session, not in the workflow file; editable on the Plan tab |
 | A2b | **Done 2026-11-10** (spec 018): one session per workflow, saved in `<workspace>/.simple_steps/agent_sessions/`; the sessions list and Start over; the session holds the messages and the trace (contract 6) |
 | A3 | **Done 2026-11-10, propose mode** (spec 018, `agent/copilot.py`): the plain-Python loop: plan (questions or a checked plan with milestones), accept, then per milestone propose → wait → validate, one turn per Continue, behind `/api/agent/sessions/{id}/turn`. The budget (D3) is still to do |
 | A4 | Develop mode, on P4's backend commands: commands applied, stage, run, observe; the activity feed; marks on agent-changed steps; pause, stop, undo; permissions |
-| A5 | **Done 2026-11-10** (spec 018): any workspace workflow, ticked on the Context tab, given as worked examples. Ranking templates by the goal is still to do |
+| A5 | **Done 2026-11-10** (spec 018): any workspace workflow, ticked on the Context tab, given as worked examples. **2026-12-28:** finished workflows ranked by goal for the planner, with `Agent(remember=True)`. Ranking the ticked templates is still to do |
 | A6 | The task-suite harness: per-model results, compared |
 
 ## Tests to add

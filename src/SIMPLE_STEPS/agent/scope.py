@@ -69,17 +69,24 @@ def tool_ids() -> List[str]:
     return ids
 
 
-def catalog_text() -> str:
-    """Tools and resource types, one per line."""
+def catalog_text(shown: Optional[List[str]] = None) -> str:
+    """Tools and resource types, one per line. *shown*: the only tools to
+    describe; the others are named."""
     from ..catalog import catalog
     from ..resources import RESOURCE_TYPES
 
     lines = ["TOOLS (use as tool[mod.verb(…)](wf[\"step\"], arg=…)):"]
+    others: List[str] = []
     for op_id in tool_ids():
         func = catalog().functions.get(op_id)
         if func is None:
             continue
+        if shown is not None and op_id not in shown:
+            others.append(op_id)
+            continue
         lines.append(f"- {op_id}{_signature(func)} — {_first_line(inspect.getdoc(func))}")
+    if others:
+        lines.append(f"- also here, less likely to fit: {', '.join(others)}")
     lines.append("- identity, count, gather, total, first, last — built in; identity applies no "
                  "tool (for select/drop/rename/sort/slice/distinct/widen)")
     if RESOURCE_TYPES:

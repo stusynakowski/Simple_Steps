@@ -28,6 +28,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -91,6 +92,11 @@ def scripted(messages: List[Dict[str, str]]) -> str:
             {"summary": "Four steps after orders, in four milestones.", "questions": [], "plan": PLAN}) + "\n```"
     if system == copilot.VALIDATE_PROMPT:
         return json.dumps({"done": True, "reason": "The output shows what the check asks for."})
+    step = re.search(r"^Step: (\w+)", last)
+    if step:                                 # one formula at a time (simple_steps_agent installed)
+        if step[1] == "totals" and "can't be used" not in last:
+            return '=order_total[mod.map()](wf["orders"])'      # the same slip, to show the repair
+        return "=" + FORMULAS[step[1]]
     if "can't be used" in last:              # the checks sent a mistake back: correct it
         return json.dumps({"summary": "Fixed the tool name.",
                            "steps": [{"name": "totals", "formula": "=" + FORMULAS["totals"]},

@@ -9,7 +9,8 @@ and ask the agent for steps — README.md lists requests to try. The agent is a
 local Ollama model; without one the app still runs, and the chat pane says
 why the agent is off.
 
-Which model: ``OLLAMA_MODEL`` if set, else ``llama3.2:3b``; ``OLLAMA_HOST``
+Which model: ``OLLAMA_MODEL`` if set, else ``llama3.2:3b``; ``OLLAMA_PLANNER``
+plans, if set (a larger model, say ``qwen2.5:14b-instruct``); ``OLLAMA_HOST``
 if set, else ``http://localhost:11434``.
 """
 
@@ -24,7 +25,7 @@ app = App(
     tools=[order_tools],
     workspace=str(Path(__file__).resolve().parent / "workspace"),
     title="Agent: build a workflow by asking",
-    # Agent() reads OLLAMA_MODEL and OLLAMA_HOST. A bigger model follows the
+    # Agent() reads OLLAMA_MODEL, OLLAMA_PLANNER and OLLAMA_HOST. A bigger model follows the
     # syntax more reliably: Agent(model="qwen2.5:7b").
     agent=Agent(),
 )

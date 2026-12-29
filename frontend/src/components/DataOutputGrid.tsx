@@ -672,14 +672,6 @@ function Grid({
       <span className="data-head-size" title={sizeTitle}>{size}</span>
     </button>
   );
-  // Open (owner, 2026-12-15): the table's own header, its first row, one
-  // cell merged across every column, as thin as any other, the column names
-  // right under it. The dark bar above keeps only its widgets.
-  const title = (
-    <div className="data-title" onMouseDown={(e) => e.stopPropagation()}>
-      {ref}
-    </div>
-  );
   const header = (
     // A click anywhere on it but the reference folds or unfolds the table.
     // More widgets will join it, left of the dataset icon: first the toggle
@@ -690,7 +682,8 @@ function Grid({
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => { e.stopPropagation(); onToggleCollapsed?.(); }}
     >
-      {/* At the left: the data's expander. */}
+      {/* At the left: the data's expander, then the whole step, open or
+          folded (owner, 2026-12-28: one bar, no separate title row). */}
       <span className="data-head-lead">
         {onToggleCollapsed ? (
           <button
@@ -704,10 +697,8 @@ function Grid({
             <SymbolIcon name="chevron_right" size={16} className="data-head-caret" />
           </button>
         ) : <span className="data-head-toggle" aria-label="Data"><SymbolIcon name="dataset" size={20} /></span>}
+        {ref}
       </span>
-      {/* Folded, the whole step sits in the middle of the bar; open, it is the
-          table's first row instead (`title`, below). */}
-      {collapsed && ref}
       {/* At the right of the bar: the Inspect ↔ Edit toggle, then Analytics
           behind ⋮ (owner, 2026-12-21, dev_plan/143 §0). */}
       <span className="data-head-right">
@@ -727,7 +718,9 @@ function Grid({
     <div className={`data-table${collapsed ? ' is-collapsed' : ''}`} ref={rootRef}>
       {header}
       <Fold open={!collapsed} keepMounted>
-        {editing && editBar}{title}<div className="data-scroll">{body}</div>{footer}
+        {/* A new scroll box per mode: Chrome stopped painting the sticky
+            headers and # column when one box swapped the editor for the grid. */}
+        {editing && editBar}<div className="data-scroll" key={editing ? 'edit' : 'inspect'}>{body}</div>{footer}
       </Fold>
     </div>
   );

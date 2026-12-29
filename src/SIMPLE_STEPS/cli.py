@@ -163,6 +163,8 @@ def agent_main(argv: list) -> int:
         return 1
     where = "a Python function" if agent.generate else f"{agent.base_url} ({agent.api})"
     print(f"  Model: {agent.model or '(none)'} at {where}")
+    if agent.planner:
+        print(f"  Planner: {agent.planner.model or '(none)'}")
     print(f"  Key:   {'set' if agent.key() else 'none'}"
           + (f" (from {agent.api_key_env})" if agent.api_key_env and not agent.api_key else ""))
     print(f"  Saved setting: {settings_file()}")

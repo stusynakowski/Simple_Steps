@@ -17,7 +17,8 @@ Three ways to reach a model, all with the standard library:
 
 Which model, in order: ``App(agent=Agent(…))`` (``App(agent=False)`` turns the
 copilot off), then the settings panel's saved setting, then a local Ollama at
-``OLLAMA_HOST`` with ``OLLAMA_MODEL`` (default ``llama3.2:3b``).
+``OLLAMA_HOST`` with ``OLLAMA_MODEL`` (default ``llama3.2:3b``), and
+``OLLAMA_PLANNER`` to plan, when set.
 
 **Keys (C3).** A key comes from ``api_key`` (the App or the settings panel)
 or the environment variable named by ``api_key_env``. It is never in the
@@ -33,8 +34,8 @@ import os
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 DEFAULT_MODEL = "llama3.2:3b"
 DEFAULT_OLLAMA = "http://localhost:11434"
@@ -73,6 +74,17 @@ class Agent:
     retries: int = 2
     #: Older spelling of an Ollama server's address (``base_url`` without ``/v1``).
     host: str = field(default="", repr=False)
+    #: Another model for planning, usually a larger one; this one builds. A name is
+    #: a model on the same server; an ``Agent`` can be anywhere. Default: this one plans too.
+    planner: Union["Agent", str, None] = field(default=None, repr=False)
+    #: Build a milestone one formula at a time (``stepwise.py``), not all at once.
+    stepwise: bool = True
+    #: Tools shown for each step built that way.
+    top_tools: int = 4
+    #: A model for embeddings on the same server, to find tools by meaning; without one, by words.
+    embed_model: str = ""
+    #: Keep each finished workflow as an example for planning later ones.
+    remember: bool = False
 
     def __post_init__(self) -> None:
         if self.api not in APIS:
@@ -87,12 +99,17 @@ class Agent:
             else:
                 self.base_url = _ollama_v1(os.environ.get("OLLAMA_HOST", DEFAULT_OLLAMA))
         if not self.model and self.generate is None:
+            if self.planner is None and _is_local(self.base_url):
+                self.planner = os.environ.get("OLLAMA_PLANNER", "")
             self.model = os.environ.get("OLLAMA_MODEL", DEFAULT_MODEL) if _is_local(self.base_url) else ""
         if not self.api_key_env:
             if self.api == "anthropic":
                 self.api_key_env = "ANTHROPIC_API_KEY"
             elif self.base_url.rstrip("/") == OPENAI_URL:
                 self.api_key_env = "OPENAI_API_KEY"
+        if isinstance(self.planner, str):
+            name = self.planner.strip()
+            self.planner = replace(self, model=name, planner=None) if name else None
         self._json_mode: Optional[bool] = None       # learnt: does the server take response_format?
 
     @property
@@ -109,7 +126,8 @@ class Agent:
         return {"api": self.api, "provider": self.provider, "model": self.model,
                 "base_url": "" if self.generate else self.base_url,
                 "api_key_env": self.api_key_env, "api_key_set": bool(self.key()),
-                "temperature": self.temperature, "max_tokens": self.max_tokens}
+                "temperature": self.temperature, "max_tokens": self.max_tokens,
+                "planner": (self.planner.model or self.planner.provider) if self.planner else ""}
 
 
 class ModelError(RuntimeError):
@@ -164,7 +182,12 @@ def reachable(agent: Agent, timeout: float = 2.0) -> Tuple[bool, str]:
 
 def test_connection(agent: Agent) -> Dict[str, Any]:
     """One tiny real request, for the settings panel and ``simple-steps agent
-    test``: ``{"ok", "model", "detail"}``, where *detail* names what's wrong."""
+    test``: ``{"ok", "model", "detail"}``, where *detail* names what's wrong.
+    A planner is tested too, first."""
+    if agent.planner is not None:
+        planner = test_connection(agent.planner)
+        if not planner["ok"]:
+            return {**planner, "detail": f"the planner: {planner['detail']}"}
     ok, why = reachable(agent)
     if not ok:
         return {"ok": False, "model": agent.model, "detail": why}
@@ -204,8 +227,20 @@ def chat_json(agent: Agent, messages: Messages, schema: Dict[str, Any]) -> Dict[
                              f"it said: {text[:200]!r}") from None
 
 
-def complete(agent: Agent, messages: Messages) -> str:
-    """The model's text answer to *messages*."""
+def complete(agent: Agent, messages: Messages, json_mode: bool = True) -> str:
+    """The model's text answer to *messages*, without any reasoning it wrote
+    first. *json_mode*: the answer should be JSON, so ask the server for it."""
+    return _without_thinking(_complete(agent, messages, json_mode))
+
+
+def _without_thinking(text: str) -> str:
+    """*text* after a leading ``<think>…</think>``; empty if it never closed."""
+    if text.lstrip().startswith("<think>"):
+        return text.partition("</think>")[2].strip()
+    return text
+
+
+def _complete(agent: Agent, messages: Messages, json_mode: bool) -> str:
     if agent.generate is not None:
         try:
             return str(agent.generate([dict(m) for m in messages]))
@@ -213,18 +248,19 @@ def complete(agent: Agent, messages: Messages) -> str:
             raise ModelError(f"the model function raised {type(exc).__name__}: {exc}") from None
     if agent.api == "anthropic":
         return _anthropic(agent, messages)
-    return _openai(agent, messages)
+    return _openai(agent, messages, json_mode)
 
 
-def _openai(agent: Agent, messages: Messages) -> str:
+def _openai(agent: Agent, messages: Messages, json_mode: bool = True) -> str:
     body: Dict[str, Any] = {"model": agent.model, "messages": messages, "stream": False,
                             "temperature": agent.temperature, "max_tokens": agent.max_tokens}
-    if agent._json_mode is not False:
+    if json_mode and agent._json_mode is not False:
         body["response_format"] = {"type": "json_object"}
     url = _join(agent.base_url, "/chat/completions")
     try:
         reply = _request(agent, url, body, agent.timeout)
-        agent._json_mode = agent._json_mode if agent._json_mode is not None else "response_format" in body
+        if "response_format" in body:
+            agent._json_mode = True
     except ModelError as exc:
         if "response_format" not in body or "(400)" not in str(exc):
             raise
@@ -236,6 +272,34 @@ def _openai(agent: Agent, messages: Messages) -> str:
         return reply["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
         raise ModelError(f"the server's answer had no message: {json.dumps(reply)[:200]}") from None
+
+
+_VECTORS: Dict[Tuple[str, str, str], List[float]] = {}
+
+
+def embedder(agent: Agent) -> Optional[Callable[[List[str]], List[List[float]]]]:
+    """Texts to vectors with ``agent.embed_model``, each text asked for once;
+    None without one. Raises :class:`ModelError` when the server can't."""
+    if not agent.embed_model or agent.generate is not None or agent.api != "openai":
+        return None
+
+    def embed(texts: List[str]) -> List[List[float]]:
+        key = (agent.base_url, agent.embed_model)
+        new = [t for t in dict.fromkeys(texts) if (*key, t) not in _VECTORS]
+        if new:
+            reply = _request(agent, _join(agent.base_url, "/embeddings"),
+                             {"model": agent.embed_model, "input": new}, min(agent.timeout, 20.0))
+            try:
+                rows = sorted(reply["data"], key=lambda d: d.get("index", 0))
+                vectors = [row["embedding"] for row in rows]
+            except (KeyError, TypeError, AttributeError):
+                raise ModelError("the server's answer had no embeddings") from None
+            if len(vectors) != len(new):
+                raise ModelError(f"asked for {len(new)} embeddings, got {len(vectors)}")
+            _VECTORS.update({(*key, t): v for t, v in zip(new, vectors)})
+        return [_VECTORS[(*key, t)] for t in texts]
+
+    return embed
 
 
 def _anthropic(agent: Agent, messages: Messages) -> str:

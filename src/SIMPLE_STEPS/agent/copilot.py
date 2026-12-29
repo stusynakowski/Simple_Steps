@@ -15,9 +15,12 @@ A session (``sessions.py``) moves through three phases:
 ``build``
     Each turn works on the first milestone that isn't done, and does one thing:
 
-    - its steps are missing or failed → **propose** them (the checked
+    - its steps are missing or failed → **propose** them, one formula at a
+      time (``stepwise.py``); the user applies the changes and runs the
+      steps. With the user's own words to follow, or without the
+      ``simple_steps_agent`` package, they're asked for together (the checked
       proposal of ``proposals.py``), with the goal, plan, notes and templates
-      as context; the user applies the changes and runs the steps;
+      as context;
     - its steps are there but haven't run → **wait**, saying which to run;
     - its steps ran → **validate**: each must have output, then the model
       judges the output against the milestone's check. Passed: the milestone
@@ -40,7 +43,7 @@ import re
 import time
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from . import sessions
+from . import sessions, stepwise
 from .model import Agent, ModelError, chat_json
 
 _NAME = re.compile(r"^[A-Za-z_][\w-]*$")
@@ -276,7 +279,8 @@ def turn(agent: Optional[Agent], session: Dict[str, Any], *, message: str = "",
     try:
         if action == "replan" or session["phase"] == "plan":
             session["phase"] = "plan"
-            return _plan(t, agent, layers, steps, resources)
+            return _plan(t, agent.planner or agent, layers, steps, resources,
+                         examples=stepwise.examples_text(agent, session["goal"]))
         if session["phase"] == "build":
             return _build(t, agent, layers, message, steps, resources, session_id)
         if not message:
@@ -290,8 +294,14 @@ def turn(agent: Optional[Agent], session: Dict[str, Any], *, message: str = "",
         return session
 
 
-def _plan(t: _Turn, agent: Agent, layers: Dict[str, str], steps, resources) -> Dict[str, Any]:
+def _plan(t: _Turn, agent: Agent, layers: Dict[str, str], steps, resources,
+          examples: str = "") -> Dict[str, Any]:
+    """*agent*: the planner. *examples*: finished workflows with similar goals."""
     session = t.session
+    t.record["model"] = agent.model
+    if examples:
+        layers = {**layers, "examples": examples}
+        t.record["context"]["examples"] = len(examples)
     existing = [str(s.get("name")) for s in steps if s.get("name")]
     scope = "\n\n".join(v for k, v in layers.items() if v)
     messages = [{"role": "system", "content": PLAN_PROMPT},
@@ -391,6 +401,12 @@ def _build(t: _Turn, agent: Agent, layers, message: str, steps, resources, sessi
     state = milestone_state(m, steps, session_id)
     where = f"Milestone {i + 1} of {len(plan['milestones'])}: {m['title']}"
 
+    if not message and (state["missing"] or state["errors"]) and stepwise.enabled(agent):
+        names = [n for n in m["steps"] if n in state["missing"] or n in state["errors"]]
+        result = stepwise.build(agent, m, plan, names, state["errors"], steps, resources,
+                                session_id, notes=_guidance(session, layers["notes"]))
+        t.record["context"] = result["context"]
+        return _proposed(t, result, action="propose", milestone=m, where=where)
     if message or state["missing"] or state["errors"]:
         feedback = [f"The user says: {message}"] if message else []
         feedback += [f'Step {n} failed: {e}' for n, e in state["errors"].items()]
@@ -409,6 +425,7 @@ def _build(t: _Turn, agent: Agent, layers, message: str, steps, resources, sessi
         nxt = _active_index(session)
         if nxt >= len(plan["milestones"]):
             session["phase"] = "done"
+            stepwise.remember(agent, session, steps)
             t.reply(f"{where} — passed: {reason} Every milestone is done; the workflow meets the plan.",
                     "validation", passed=True)
         else:
@@ -420,6 +437,19 @@ def _build(t: _Turn, agent: Agent, layers, message: str, steps, resources, sessi
     t.reply(f"{where} — not yet: {reason}", "validation", passed=False)
     return _propose(t, agent, layers, _milestone_request(m, plan, [f"The check failed: {reason}"]),
                     steps, resources, session_id, action="validate+fix", milestone=m, where=where)
+
+
+def _guidance(session: Mapping[str, Any], notes: str) -> str:
+    """What the user wants, for a step's prompt: the goal, their notes, and what
+    they said since the last milestone passed or the plan was accepted."""
+    said: List[str] = []
+    for m in reversed(session["messages"]):
+        if m.get("kind") in ("validation", "status", "plan"):
+            break
+        if m.get("role") == "user":
+            said.insert(0, f"- {str(m['content'])[:500]}")
+    return "\n\n".join(p for p in (f"The workflow's goal: {session['goal'][:500]}", notes,
+                                   "The user said:\n" + "\n".join(said[-3:]) if said else "") if p)
 
 
 def _milestone_request(m: Mapping[str, Any], plan: Mapping[str, Any], feedback: List[str]) -> str:
@@ -458,7 +488,14 @@ def _propose(t: _Turn, agent: Agent, layers, request: str, steps, resources, ses
     if history and history[-1]["role"] == "user":
         history = history[:-1]                      # the request carries the user's words
     result = propose(agent, request, steps, resources, history, session_id, extra=extra)
-    t.record["model_calls"] += result["attempts"]
+    t.record["context"].update(result["context"])
+    return _proposed(t, result, action=action, milestone=milestone, where=where)
+
+
+def _proposed(t: _Turn, result: Mapping[str, Any], *, action: str,
+              milestone: Optional[Dict[str, Any]] = None, where: str = "") -> Dict[str, Any]:
+    """Reply with a proposal, and record it."""
+    t.record["model_calls"] += result["calls"]
     t.record["attempts"] = result["attempts"]
     problems = [f"{c['name']}: {c['problem']}" for c in result["changes"] if c.get("problem")]
     if milestone is not None:

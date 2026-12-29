@@ -48,11 +48,8 @@ SCHEMA: Dict[str, Any] = {
     "required": ["summary", "steps"],
 }
 
-SYSTEM_PROMPT = """\
-You are the Simple Steps agent. You help a user build a workflow: an ordered \
-list of steps, like rows of formulas in a spreadsheet. You PROPOSE steps; the \
-user reviews them and runs them. You never run anything.
-
+#: The formula syntax, as the model is taught it.
+SYNTAX = """\
 Each step has a name and one formula, in exactly this syntax:
   =tool[mod.VERB(settings)](wf["earlier_step"], argument=value)
 
@@ -76,7 +73,14 @@ distinct(columns=[...]), widen(columns=[...]), source() (no input: runs once).
 - Combine steps: =join(wf["a"], wf["b"], on="key", how="left"), =stack(wf["a"], wf["b"]), \
 =zip_(wf["a"], wf["b"])
 
-Answer with JSON only:
+"""
+
+SYSTEM_PROMPT = """\
+You are the Simple Steps agent. You help a user build a workflow: an ordered \
+list of steps, like rows of formulas in a spreadsheet. You PROPOSE steps; the \
+user reviews them and runs them. You never run anything.
+
+""" + SYNTAX + """Answer with JSON only:
 {"summary": "one or two sentences: what your steps do, or the answer to a question",
  "steps": [{"name": "short_snake_case", "formula": "=..."}],
  "remove": []}
@@ -255,10 +259,12 @@ def propose(agent: Agent, message: str, steps: List[Mapping[str, Any]],
     """One agent turn: a checked proposal for *message*. *extra* is more
     context (a copilot session's goal, plan, notes and templates: ``copilot.py``)."""
     from .scope import catalog_text, resources_text, workflow_text
+    from .stepwise import closest_tools
 
     existing = {str(s.get("name")): str(s.get("formula") or "") for s in steps if s.get("name")}
     resources = _usable_resources(workflow_resources)
-    scope = "\n\n".join([p for p in (catalog_text(), resources_text(workflow_resources),
+    tools = catalog_text(closest_tools(agent, message))
+    scope = "\n\n".join([p for p in (tools, resources_text(workflow_resources),
                                      extra, workflow_text(list(steps), session_id)) if p])
     messages: List[Dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -288,8 +294,10 @@ def propose(agent: Agent, message: str, steps: List[Mapping[str, Any]],
         "changes": changes(proposed, removed, existing, problems, workflow_resources),
         "model": agent.model,
         "attempts": attempts,
+        "calls": attempts,
+        "context": {"tools": len(tools)},
     }
 
 
-__all__ = ["SCHEMA", "SYSTEM_PROMPT", "check_step", "check_proposal", "changes", "propose",
+__all__ = ["SCHEMA", "SYNTAX", "SYSTEM_PROMPT", "check_step", "check_proposal", "changes", "propose",
            "ModelError"]

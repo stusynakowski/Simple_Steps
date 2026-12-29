@@ -69,6 +69,36 @@ A turn is one request: `continue` (with or without the user's words),
 - **REQ-COPILOT-018:** the copilot never applies or runs anything: the user
   applies a proposal (the same commands as the console) and runs the steps.
 
+## Building one formula at a time
+
+The method is the `simple_steps_agent` package's
+([simple-steps-agent](https://github.com/stusynakowski/simple-steps-agent), on
+the design of Pithy Agents); `agent/stepwise.py` gives it the platform's side.
+
+- **REQ-COPILOT-060:** with the package installed, a `continue` without a
+  message whose milestone has missing or failed steps builds them in order, one
+  model answer per formula. Each is checked before the next is asked for, and a
+  refused one goes back with the reason, up to `Agent.retries` times. A step
+  out of tries ends the build and is shown with its problem.
+- **REQ-COPILOT-061:** a step's prompt holds the syntax, the step, at most
+  `Agent.top_tools` tool cards (the planned tool first), the resources, a line
+  for each earlier step, the goal, the notes, and what the user said since the
+  last milestone passed. Not the conversation, and not the templates.
+- **REQ-COPILOT-062:** a formula built this way may only use the app's tools,
+  the built-in ones and the workflow's resources' tools.
+- **REQ-COPILOT-063:** without the package, or with `Agent(stepwise=False)`, a
+  milestone is asked for whole, as in REQ-COPILOT-014. A request in the user's
+  own words, and a fix after a failed check, are always asked for whole.
+- **REQ-COPILOT-064:** with the package, a request asked for whole describes the
+  12 tools closest to it and names the others.
+- **REQ-COPILOT-065:** `Agent(planner=…)` plans; the agent itself builds and
+  validates. A name is a model on the same server, and can be saved as
+  `planner` in the setting (spec 016); an `Agent` can be on another server. The trace names the model each turn used.
+- **REQ-COPILOT-066:** with `Agent(remember=True)`, off by default, a workflow
+  whose every milestone passed is kept, goal and formulas, in
+  `agent_sessions/examples.jsonl`; the planner reads the two whose goals are
+  closest. Starting a session over doesn't delete them.
+
 ## Context
 
 - **REQ-COPILOT-020:** every turn reads, as plain text, the layers: the
@@ -135,6 +165,7 @@ the look comes later).
 | `examples/agent_demo/copilot.py` (scripted model; check 4 of the example's `runme.py`) | 001, 003, 010–016, 018, 020, 022, 030, 040: a whole session from goal to a validated, correct workflow, a repaired proposal included |
 | `frontend/src/components/ChatSidebar.test.tsx` | 051: a request sends a turn; the proposal is shown; Apply reaches the workflow |
 | `tests/test_agent_model.py` | 040 (through spec 016) |
+| `tests/test_platform.py` in simple-steps-agent | 060–066, with scripted models |
 
 Not yet covered by a test: REQ-COPILOT-002, 011's individual refusals, 017,
 021, 031, 050, 052 (checked by hand on 2026-11-10 through the routes).

@@ -30,3 +30,8 @@ text works (`src/SIMPLE_STEPS/agent/model.py`).
 - **REQ-AGENT-009:** Test connection (`POST /api/agent/test`, and
   `simple-steps agent test`) sends one tiny real request, with the panel's
   unsaved fields or the setting in use, and says what's wrong if anything.
+- **REQ-AGENT-010:** a leading `<think>…</think>` is dropped from every answer.
+  JSON mode is asked for only when the answer should be JSON.
+- **REQ-AGENT-011:** `Agent(embed_model=…)` asks `{base_url}/embeddings`, each
+  text once; when that fails, tools are ranked by the words they share.
+- **REQ-AGENT-012:** Test connection tests the planner too, when there is one.
