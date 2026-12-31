@@ -38,6 +38,7 @@ Any model works (``model.py``): the loop asks for text and finds the JSON.
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import time
@@ -52,6 +53,9 @@ BUILT_IN = {"identity", "count", "gather", "total", "first", "last", "join", "st
 #: Turns of conversation the model sees.
 HISTORY = 8
 MAX_QUESTIONS = 3
+#: Rows of a step's output shown when a milestone is judged.
+JUDGED_ROWS = 8
+_ASKS_ORDER = re.compile(r"\b(sort\w*|rank\w*|\w+ending|(high|low|larg|small|bigg|new|old|earli|lat)\w*est|top|most|least)\b", re.I)
 
 PLAN_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -79,7 +83,11 @@ plan; don't ask about what you can reasonably assume.
 
 Plan only what the goal needs, no extra steps. A step that applies a tool to \
 each row outputs ONLY the new column; when a later step also needs the \
-original columns, plan a zip_ step that puts the two side by side. A tool \
+original columns, plan a zip_ step that puts the two side by side. zip_ is only \
+for that: both must have the same rows. A result with one row per group is \
+already a table with its group column: use it as it is, never zip_ it back. \
+Grouping isn't a step: the step that sums or counts (a reducer, count, total) \
+groups by itself, reading the ungrouped rows. A tool \
 reads columns named like its parameters, so name each new column after the \
 parameter of the later tool that reads it.
 
@@ -90,6 +98,7 @@ A plan has:
 [{"name": "short_snake_case", "tool": "a listed tool, or identity/join/stack/zip_", \
 "reads": ["the earlier steps it reads"], \
 "column": "the new column it computes, if any", \
+"arguments": {"parameter": "each value the goal sets, such as a limit or a percentage"}, \
 "purpose": "one sentence, naming the columns and values it uses"}];
 - "milestones": the dev plan, small increments in order, each building one \
 or two steps, with a check on the OUTPUT that shows it works: \
@@ -102,11 +111,15 @@ Answer with JSON only:
 """
 
 VALIDATE_PROMPT = """\
-You check one milestone of a workflow the user is building. You see the \
-milestone, what it must show, and the output of its steps. Judge only what \
-the check asks; be strict about it, lenient about everything else (column \
-names, order of columns).
-Answer with JSON only: {"done": true or false, "reason": "one sentence"}
+You check one milestone of a workflow. You see what it must show, the \
+formulas of its steps, and the first rows of their output.
+- Judge ONLY what "It is done when" says. Later milestones do the rest: never \
+fail this one for what it doesn't say, such as a missing sort, filter or total.
+- Column names, extra columns and a missing column that isn't asked for are fine.
+- If a number is asked for (25%, over 100), it must be in a formula.
+- "order", when given, says how each column runs from top to bottom: trust it.
+Answer with JSON only, the reason first: \
+{"reason": "one sentence on what the output shows", "done": true or false}
 """
 
 
@@ -160,6 +173,21 @@ def _history(session: Mapping[str, Any]) -> List[Dict[str, str]]:
 # Checking a plan
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _plan_arguments(tool: str, given: Any) -> Dict[str, Any]:
+    """The planned values that are parameters of *tool*: plain literals only."""
+    from ..catalog import catalog
+    func = catalog().functions.get(tool)
+    if func is None or not isinstance(given, dict):
+        return {}
+    try:
+        params = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return {}
+    # A parameter without a default is filled from a column; text there is the column's name.
+    return {k: v for k, v in given.items() if k in params and isinstance(v, (str, int, float, bool))
+            and not (isinstance(v, str) and params[k].default is inspect.Parameter.empty)}
+
+
 def check_plan(raw: Any, existing: List[str], resources: Mapping[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
     """The plan, normalised, and its problems (empty when it's usable).
 
@@ -202,6 +230,7 @@ def check_plan(raw: Any, existing: List[str], resources: Mapping[str, Any]) -> T
         earlier = {*existing, *(p["name"] for p in plan_steps)} - {name}
         reads = s.get("reads") if isinstance(s.get("reads"), list) else []
         plan_steps.append({"name": name, "tool": tool, "purpose": str(s.get("purpose", "")),
+                           "arguments": _plan_arguments(bare, s.get("arguments")),
                            "column": str(s.get("column") or "").strip(),
                            "reads": [r for r in map(str, reads) if r in earlier]})
     if not plan_steps:
@@ -378,7 +407,9 @@ def milestone_state(milestone: Mapping[str, Any], steps: List[Mapping[str, Any]]
     ``not_run``, ``empty`` (ran with no rows) and ``outputs`` ({name: value})."""
     from ..engine import get_value
     by_name = {str(s.get("name")): s for s in steps}
-    state: Dict[str, Any] = {"missing": [], "errors": {}, "not_run": [], "empty": [], "outputs": {}}
+    state: Dict[str, Any] = {"missing": [], "errors": {}, "not_run": [], "empty": [], "outputs": {},
+                             "formulas": {n: str(by_name[n].get("formula") or "") for n in milestone["steps"]
+                                          if n in by_name}}
     for name in milestone["steps"]:
         step = by_name.get(name)
         if step is None or not str(step.get("formula") or "").strip():
@@ -430,7 +461,7 @@ def _build(t: _Turn, agent: Agent, layers, message: str, steps, resources, sessi
         t.finish("wait", f"waiting for a run of {names}")
         return session
 
-    passed, reason = _validate(t, agent, m, state)
+    passed, reason = _validate(t, agent.planner or agent, m, state)
     m["last_check"] = reason
     if passed:
         m["status"] = "done"
@@ -476,16 +507,39 @@ def _milestone_request(m: Mapping[str, Any], plan: Mapping[str, Any], feedback: 
     return "\n".join(lines)
 
 
+def _order(value: Any) -> str:
+    """How each column of numbers runs, top to bottom: a small fact models misread."""
+    import pandas as pd
+    if not isinstance(value, pd.DataFrame) or len(value) < 2:
+        return ""
+    runs = []
+    for name in value.columns:
+        column = value[name]
+        if str(name).startswith("#") or not pd.api.types.is_numeric_dtype(column) or column.nunique() < 2:
+            continue
+        way = "lowest first" if column.is_monotonic_increasing else \
+            "highest first" if column.is_monotonic_decreasing else "not sorted"
+        runs.append(f"{name} {way}")
+    return f"; order: {', '.join(runs)}" if runs else ""
+
+
 def _validate(t: _Turn, agent: Agent, m: Mapping[str, Any], state: Mapping[str, Any]) -> Tuple[bool, str]:
     """The milestone's check: every step has output (no model needed), then
     the model judges the output against the check."""
     from .scope import _sample
     if state["empty"]:
         return False, f"{', '.join(state['empty'])} ran but has no rows."
-    shown = "\n".join(f"- {n}: {_sample(v) if v is not None else '(output not available)'}"
+    # The goal is the last milestone's to meet; shown earlier, it reads as if each had to.
+    last = (t.session.get("plan") or {}).get("milestones", [m])[-1] is m
+    goal = f"This is the last milestone, so the workflow's goal must be met: {t.session['goal'][:500]}\n" if last else ""
+    ordered = _ASKS_ORDER.search(f"{m['title']} {m['check']} {goal}")   # else it only distracts
+    formulas = "\n".join(f"- {n} {f}" for n, f in state["formulas"].items())
+    shown = "\n".join(f"- {n}: {_sample(v, JUDGED_ROWS) + (_order(v) if ordered else '') if v is not None else '(output not available)'}"
                       for n, v in state["outputs"].items())
     messages = [{"role": "system", "content": VALIDATE_PROMPT},
-                {"role": "user", "content": f"Milestone: {m['title']}\nIt is done when: {m['check']}\n"
+                {"role": "user", "content": f"{goal}"
+                                            f"How its steps were made:\n{formulas}\n"
+                                            f"Milestone: {m['title']}\nIt is done when: {m['check']}\n"
                                             f"The output of its steps:\n{shown}"}]
     t.record["model_calls"] += 1
     answer = chat_json(agent, messages, VALIDATE_SCHEMA)

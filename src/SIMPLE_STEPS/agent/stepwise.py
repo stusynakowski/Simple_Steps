@@ -13,6 +13,7 @@ milestone is asked for whole (``proposals.propose``) and every tool is shown.
 
 from __future__ import annotations
 
+import ast
 import inspect
 import re
 from typing import Any, Callable, Dict, List, Mapping, Optional
@@ -82,6 +83,14 @@ def _usage(name: str, func: Any) -> str:
     if returns in (bool, "bool"):
         return f'={name}[mod.filter()](wf["step"]) to keep rows, or {usage} for a column'
     return usage
+
+
+def _same(a: str, b: str) -> bool:
+    """Whether two formulas are the same but for spacing and quotes."""
+    try:
+        return ast.dump(ast.parse(a.strip().lstrip("=").strip())) == ast.dump(ast.parse(b.strip().lstrip("=").strip()))
+    except (SyntaxError, ValueError):
+        return a.strip() == b.strip()
 
 
 def _core_problem(formula: str, load: Callable[[str], Any]) -> Optional[str]:
@@ -155,6 +164,7 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
           notes: str = "") -> Dict[str, Any]:
     """The milestone's steps in *names*, as a proposal (the shape
     ``proposals.propose`` returns) with ``calls`` and ``context`` for the trace."""
+    import pandas as pd
     from ..engine import get_value
     from ..operation_formula import Operation, read
     from .copilot import BUILT_IN
@@ -208,6 +218,8 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
         if first:                        # the plan chose: other tools only distract
             card = cards.get(first) or f"{first} (built in)\nUse as: {_BUILT_IN_USAGE[first]}"
             column = planned.get(spec.name, {}).get("column") or spec.name
+            for key, value in (planned.get(spec.name, {}).get("arguments") or {}).items():
+                card = card.replace('](wf["step"]', f'](wf["step"], {key}={value!r}')
             card = card.replace('"new_col"', f'"{column}"')
             if reads:
                 card = card.replace('wf["step"]', f'wf["{reads[0]}"]') \
@@ -254,8 +266,38 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
             used, wanted = f"{bound}.{tool}" if bound else tool, planned_tool(spec.name)
             if wanted and used.rstrip("_") != wanted.rstrip("_") and not helping:
                 return f"it uses {used}; the plan says to use {wanted}"
+            given = spec_dict.get("arguments") or {}
+            for key, value in (planned.get(spec.name, {}).get("arguments") or {}).items():
+                if used == wanted and given.get(key) != value and not helping:
+                    return f"the plan sets {key}={value!r}: pass it as an argument"
         now = {b.name for b in built}
+        # It failed when it ran, and nothing it reads is being rewritten: it would fail again.
+        if spec.name in errors and _same(formula, existing.get(spec.name, "")) \
+                and not now & set(_REF.findall(formula)):
+            return f"this is the formula that just failed: {errors[spec.name]}"
         return _core_problem(formula, lambda name: None if name in now else output(name))
+
+    def mend(spec, formula, built) -> str:
+        """*formula*, reading a map's result beside the table the map read when
+        that's where the column it lacks is: a map's output is only its result."""
+        now = {b.name for b in built}
+        def load(name):
+            return None if name in now else output(name)
+        try:
+            if not _core_problem(formula, load):
+                return formula
+            source, = set(_REF.findall(formula))
+            made_by = read(existing.get(source, ""))
+            if not any(m["kind"] == "map" for m in made_by.to_dict()["modifiers"]):
+                return formula
+            origin, = set(made_by.reads)
+            left, right = load(origin), load(source)
+            beside = pd.concat([left, right[[c for c in right if c not in left]]], axis=1)
+            if len(left) != len(right) or _core_problem(formula, lambda name: beside):
+                return formula
+        except Exception:  # noqa: BLE001 — not that case: the check says what's wrong
+            return formula
+        return _REF.sub(f'zip_(wf["{origin}"], wf["{source}"])', formula, count=1)
 
     def spec_for(name: str):
         purpose = str(planned.get(name, {}).get("purpose") or milestone["title"])
@@ -277,14 +319,14 @@ def build(agent: Agent, milestone: Mapping[str, Any], plan: Mapping[str, Any], n
                                earlier=earlier, check=check, syntax=SYNTAX, notes=notes,
                                retries=agent.retries,
                                helper=ask_planner if agent.planner else None,
-                               taken=[*existing, *planned])
+                               taken=[*existing, *planned], mend=mend)
     proposed = [{"name": b.name, "formula": b.formula} for b in built]
     problems = {b.name: b.problem for b in built if b.problem}
     good = [b.name for b in built if not b.problem]
     summary = f"Proposes {', '.join(good)}." if good else ""
     if problems:
-        summary += (f" I couldn't write {', '.join(problems)}: tell me what to do differently, "
-                    "or press Continue to try again.")
+        summary += (f" I couldn't write {', '.join(problems)}. The plan may not fit: press Replan, "
+                    "or tell me what to do differently.")
     return {"summary": summary.strip(),
             "changes": changes(proposed, [], existing, problems, workflow_resources),
             "model": agent.model,

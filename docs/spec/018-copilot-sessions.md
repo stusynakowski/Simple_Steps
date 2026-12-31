@@ -81,7 +81,8 @@ the design of Pithy Agents); `agent/stepwise.py` gives it the platform's side.
   refused one goes back with the reason, up to `Agent.retries` times. The
   check includes core's own, on the outputs the step reads, which runs
   nothing. When the model repeats itself or runs out of tries, the planner, if
-  there is one, is asked once. A step still refused ends the build and is shown with its problem.
+  there is one, is asked once. The formula that just failed isn't accepted again. A step
+  still refused, for which the user is pointed to Replan, ends the build and is shown with its problem.
 - **REQ-COPILOT-061:** a step's prompt holds the syntax, the step, the planned
   tool's card (without a planned tool, the `Agent.top_tools` closest), each with
   the formula it's usually written in, the resources, a line
@@ -89,15 +90,17 @@ the design of Pithy Agents); `agent/stepwise.py` gives it the platform's side.
   last milestone passed. Not the conversation, and not the templates.
 - **REQ-COPILOT-062:** a formula built this way may only use the app's tools,
   the built-in ones and the workflow's resources' tools. The plan names each
-  step's tool, the steps it reads and its new column; only the planner may use
-  another tool. An operation nested in a formula becomes a step of its own.
+  step's tool, the steps it reads, its new column and the values the goal sets;
+  only the planner may use another tool or leave a value out. A step that needs
+  a column of the table a map read, not only the map's result, reads the two
+  side by side, in a `zip_` step added for it. An operation nested in a formula becomes a step of its own.
 - **REQ-COPILOT-063:** without the package, or with `Agent(stepwise=False)`, a
   milestone is asked for whole, as in REQ-COPILOT-014. A request in the user's
   own words, and a fix after a failed check, are always asked for whole.
 - **REQ-COPILOT-064:** with the package, a request asked for whole describes the
   12 tools closest to it and names the others.
-- **REQ-COPILOT-065:** `Agent(planner=…)` plans; the agent itself builds and
-  validates. A name is a model on the same server, and can be saved as
+- **REQ-COPILOT-065:** `Agent(planner=…)` plans and validates; the agent itself
+  writes the formulas. A name is a model on the same server, and can be saved as
   `planner` in the setting (spec 016); an `Agent` can be on another server. The trace names the model each turn used.
 - **REQ-COPILOT-066:** with `Agent(remember=True)`, off by default, a workflow
   whose every milestone passed is kept, goal and formulas, in

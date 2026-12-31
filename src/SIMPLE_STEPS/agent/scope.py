@@ -122,17 +122,19 @@ def resources_text(workflow_resources: Mapping[str, Any]) -> str:
     return "RESOURCES THIS WORKFLOW CAN USE:\n" + ("\n".join(lines) if lines else "- none")
 
 
-def _sample(value: Any) -> str:
+def _sample(value: Any, rows_shown: int = SAMPLE_ROWS) -> str:
     """A step's output as columns, size and a few sample rows."""
     import pandas as pd
     from ..cell_types import cell
+    from ..engine import values
 
     if not isinstance(value, pd.DataFrame):
         text = cell(0, "value", value)["display_value"]
         return f"one value: {text[:CELL_TEXT]}"
+    value = values(value)                 # without core's # columns, as the grid shows it
     columns = [str(c) for c in value.columns]
     rows = []
-    for i in range(min(SAMPLE_ROWS, len(value))):
+    for i in range(min(rows_shown, len(value))):
         shown = {c: cell(i, c, v)["display_value"][:CELL_TEXT] for c, v in zip(columns, value.iloc[i])}
         rows.append(", ".join(f"{k}: {v}" for k, v in shown.items()))
     sample = "; ".join("{" + r + "}" for r in rows)
