@@ -51,7 +51,9 @@ metrics = measure[mod.map()](wf["images"])
 - **`list_files`, `load_image`, `measure`** are **tools**: functions someone
   wrote and made available.
 - **`[mod.map()]`** is a **modifier**: it says *how* to apply the tool.
-  `map` means "once for every row".
+  `map` means "once for every row". Modifiers can be combined:
+  `measure[mod.map(), mod.timeout(seconds=5)]` also stops any call that
+  takes longer than 5 seconds.
 - **`wf["files"]`** is a **pick**: the data from an earlier step.
 
 Every step produces a table. Rows are the things you're working on (a file,
@@ -64,6 +66,9 @@ a number, some text, an image or a chart.
   produced it.
 - **Edit a step's formula.** The steps after it show that they are out of
   date; run them again.
+- **Give a slow step a time limit** by adding `mod.timeout(seconds=5)` to
+  its modifiers. A call that runs too long is stopped and its cell is marked
+  failed with the reason. The other cells keep their results.
 - **Ask the assistant** for a step. It can only suggest steps built from the
   tools in this use case, and you accept or reject each one.
 - **Save the workflow** and reopen it later; it comes back with its data.

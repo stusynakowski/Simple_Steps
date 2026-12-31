@@ -96,6 +96,11 @@ Early. The agent is moving here from the main Simple Steps repo
 and `docs/spec/018` (sessions). Install steps and the import path will settle
 as the move completes.
 
+The app runs on simple-steps-core 2.0.0a6. That version of core can run
+steps in the background, report progress as cells fill, and cancel a run
+while keeping the cells already done. Letting the agent run steps would build
+on that. The app doesn't use it yet, so for now the user runs every step.
+
 ## Related repos
 
 - [Simple Steps](https://github.com/stusynakowski/Simple_Steps): the app,
