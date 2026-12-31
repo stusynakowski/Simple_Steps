@@ -22,6 +22,7 @@ Hard invariants (details and commands in docs/context.md):
 Before pushing anything installable:
   python scripts/preflight.py --fix     # fast: pin agreement + bundle freshness
   python scripts/smoke_install.py       # slow: wheel -> clean venv -> run a workflow
+  python scripts/playground_check.py    # slow: every playground use case on this checkout
 
 Baseline: every backend test passes (since 2026-11-09). Any failure means
 something new broke.
